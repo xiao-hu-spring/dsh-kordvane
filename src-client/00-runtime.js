@@ -47,6 +47,22 @@ const PA_CSS = `
 .pa-toc { width: 210px; flex-shrink: 0; overflow-y: auto; border-left: 1px solid var(--dsw-alias-border-l1); padding: 18px 12px; font-size: 12px; }
 .pa-toc a, .pa-toc-link { display: block; color: var(--dsw-alias-label-secondary); text-decoration: none; padding: 3px 6px; border-radius: 4px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pa-toc-link:hover { color: var(--pa-blue); background: var(--pa-blue-soft); }
+.pa-toc-link-active { color: var(--pa-blue) !important; background: var(--pa-blue-soft); font-weight: 600; }
+.pa-doc h2, .pa-doc h3 { scroll-margin-top: 14px; }
+.pa-breadcrumb { display: flex; align-items: center; gap: 3px; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); overflow: hidden; white-space: nowrap; }
+.pa-breadcrumb-item { border: none; background: transparent; padding: 0; font: inherit; color: var(--dsw-alias-label-secondary); cursor: default; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+button.pa-breadcrumb-item { cursor: pointer; }
+button.pa-breadcrumb-item:hover { color: var(--pa-blue); text-decoration: underline; }
+.pa-breadcrumb-sep { opacity: .55; flex-shrink: 0; }
+.pa-sidebar-filter { padding: 10px 10px 6px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
+.pa-sidebar-filter-row { display: flex; align-items: center; gap: 4px; }
+.pa-sidebar-count { margin-top: 6px; font-size: 11px; color: var(--dsw-alias-label-secondary); }
+.pa-icon-btn { padding: 2px 7px; font-size: 13px; line-height: 18px; }
+.pa-search-input { padding-right: 56px; }
+.pa-search-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: none; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; width: 22px; height: 22px; border-radius: 50%; font-size: 15px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.pa-search-clear:hover { color: var(--pa-blue); background: var(--pa-blue-soft); }
+.pa-kbd { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); font-size: 10px; line-height: 1; padding: 3px 5px; border-radius: 4px; border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); pointer-events: none; opacity: .75; }
+.pa-progress-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
 .pa-doc h1 { font-size: 23px; line-height: 1.35; margin: 0 0 14px; padding-bottom: 10px; border-bottom: 1px solid var(--dsw-alias-border-l1); font-weight: 700; }
 .pa-doc h2 { font-size: 17px; line-height: 1.4; margin: 26px 0 10px; font-weight: 650; }
 .pa-doc h3 { font-size: 14.5px; line-height: 1.4; margin: 20px 0 8px; font-weight: 620; }
@@ -198,6 +214,52 @@ async function copyText(text) {
     document.body.removeChild(ta);
     return ok;
   } catch { return false; }
+}
+
+// Modal accessibility: focus the first sensible control, trap Tab, close on Esc, and restore focus afterwards.
+function useDialogA11y(onClose, active = true) {
+  const dialogRef = useRef(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!active || typeof window === 'undefined') return undefined;
+    const prevFocus = document.activeElement;
+    const focusableSel = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+    const focusFirst = () => {
+      const root = dialogRef.current;
+      if (!root) return;
+      const pref = root.querySelector('[data-autofocus="1"]');
+      const input = root.querySelector('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)');
+      const target = pref || input || root.querySelector(focusableSel);
+      if (target && typeof target.focus === 'function') target.focus();
+    };
+    const timer = setTimeout(focusFirst, 20);
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (typeof closeRef.current === 'function') closeRef.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const root = dialogRef.current;
+      if (!root) return;
+      const items = Array.from(root.querySelectorAll(focusableSel)).filter((el) => el.getClientRects().length > 0);
+      if (!items.length) return;
+      const first = items[0], last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !root.contains(document.activeElement))) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault(); first.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('keydown', onKey);
+      try { if (prevFocus && typeof prevFocus.focus === 'function' && document.contains(prevFocus)) prevFocus.focus(); } catch { /* ignore */ }
+    };
+  }, [active]);
+  return dialogRef;
 }
 
 function highlightTextParts(text, query) {

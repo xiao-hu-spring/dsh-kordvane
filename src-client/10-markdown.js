@@ -188,8 +188,12 @@ function layoutFlowchart(model) {
   return { pos, edges, nodes, subBoxes, totalW, totalH, isLR };
 }
 
-function MermaidView({ code }) {
+function MermaidView({ code, showToast }) {
   const [showSrc, setShowSrc] = useState(false);
+  const copySource = async () => {
+    const ok = await copyText(code);
+    if (typeof showToast === 'function') showToast(ok ? '已复制 Mermaid 源码' : '复制失败，请手动选择源码复制');
+  };
   const model = useMemo(() => {
     try { return parseMermaid(code); } catch { return null; }
   }, [code]);
@@ -404,7 +408,7 @@ function MermaidView({ code }) {
             : model.type === 'state' ? 'Mermaid 状态图'
               : 'Mermaid 架构 / 流程图'),
       h('div', { style: { display: 'flex', gap: 6 } },
-        h('button', { className: 'pa-btn pa-btn-ghost', style: { padding: '1px 7px', fontSize: 11 }, onClick: () => copyText(code) }, '复制源码'),
+        h('button', { className: 'pa-btn pa-btn-ghost', style: { padding: '1px 7px', fontSize: 11 }, onClick: copySource }, '复制源码'),
         model && model.type !== 'unsupported'
           ? h('button', { className: 'pa-btn pa-btn-ghost', style: { padding: '1px 7px', fontSize: 11 }, onClick: () => setShowSrc((v) => !v) }, showSrc ? '查看图表' : '查看源码')
           : null
@@ -428,7 +432,7 @@ class MermaidBoundary extends React.Component {
   }
   render() {
     const err = this.state.error;
-    if (!err) return h(LazyMermaid, { code: this.props.code });
+    if (!err) return h(LazyMermaid, { code: this.props.code, showToast: this.props.showToast });
     return h('div', { className: 'pa-mermaid' },
       h('div', { className: 'pa-mermaid-bar' }, h('span', null, 'Mermaid 图表渲染失败（已降级为源码）')),
       h('div', { className: 'pa-mermaid-canvas' },
@@ -440,7 +444,7 @@ class MermaidBoundary extends React.Component {
 }
 
 // Render Mermaid charts only when they enter the viewport (keeps huge pages responsive).
-function LazyMermaid({ code }) {
+function LazyMermaid({ code, showToast }) {
   const [visible, setVisible] = useState(false);
   const holderRef = useRef(null);
   useEffect(() => {
@@ -461,7 +465,7 @@ function LazyMermaid({ code }) {
       )
     );
   }
-  return h(MermaidView, { code });
+  return h(MermaidView, { code, showToast });
 }
 
 // ---------------- Inline & block Markdown rendering ----------------
@@ -563,7 +567,7 @@ function extractToc(markdown) {
   return items;
 }
 
-function MarkdownView({ markdown, onOpenFile, onOpenPage, currentPageId, articleRef }) {
+function MarkdownView({ markdown, onOpenFile, onOpenPage, currentPageId, articleRef, showToast }) {
   const [limit, setLimit] = useState(60);
   const [expandedTables, setExpandedTables] = useState({});
   useEffect(() => { setLimit(60); setExpandedTables({}); }, [markdown]);
@@ -594,12 +598,18 @@ function MarkdownView({ markdown, onOpenFile, onOpenPage, currentPageId, article
       i++; // skip closing fence
       const body = buf.join('\n');
       if (lang === 'mermaid') {
-        blocks.push(h(MermaidBoundary, { key: `b${bi++}`, code: body }));
+        blocks.push(h(MermaidBoundary, { key: `b${bi++}`, code: body, showToast }));
       } else {
         blocks.push(h('div', { key: `b${bi++}`, className: 'pa-codeblock' },
           h('div', { className: 'pa-codeblock-head' },
             h('span', null, lang || 'code'),
-            h('button', { className: 'pa-btn pa-btn-ghost', style: { padding: '0 6px', fontSize: 11 }, onClick: () => copyText(body) }, '复制')
+            h('button', {
+              className: 'pa-btn pa-btn-ghost', style: { padding: '0 6px', fontSize: 11 },
+              onClick: async () => {
+                const ok = await copyText(body);
+                if (typeof showToast === 'function') showToast(ok ? '代码已复制' : '复制失败，请手动选择代码复制');
+              },
+            }, '复制')
           ),
           h('pre', null, h('code', null, body))
         ));
@@ -708,7 +718,9 @@ function CodeViewerModal({ target, root, rpcCall, onClose }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(true);
+  const [copyState, setCopyState] = useState('');
   const scrollRef = useRef(null);
+  const dialogRef = useDialogA11y(onClose);
 
   useEffect(() => {
     let alive = true;
@@ -729,13 +741,13 @@ function CodeViewerModal({ target, root, rpcCall, onClose }) {
   }, [data]);
 
   useEffect(() => {
-    const fn = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [onClose]);
+    if (!copyState) return undefined;
+    const t = setTimeout(() => setCopyState(''), 1800);
+    return () => clearTimeout(t);
+  }, [copyState]);
 
   return h('div', { className: 'pa-modal-mask', onMouseDown: (e) => { if (e.target === e.currentTarget) onClose(); } },
-    h('div', { className: 'pa-modal', role: 'dialog', 'aria-modal': true, 'aria-label': '源码查看器' },
+    h('div', { className: 'pa-modal', role: 'dialog', 'aria-modal': true, 'aria-label': '源码查看器', ref: dialogRef },
       h('div', { className: 'pa-modal-head' },
         h('div', { style: { minWidth: 0, flex: 1 } },
           h('div', { style: { fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, target.file),
@@ -743,8 +755,15 @@ function CodeViewerModal({ target, root, rpcCall, onClose }) {
             data ? `共 ${data.totalLines} 行 · 当前显示 L${data.startLine}–L${data.endLine}${target.line ? ` · 目标位置 L${target.line}` : ''}` : '正在读取源码…')
         ),
         h('div', { style: { display: 'flex', gap: 8 } },
-          h('button', { className: 'pa-btn', onClick: () => copyText(`${target.file}${target.line ? '#L' + target.line : ''}`) }, '复制路径引用'),
-          h('button', { className: 'pa-btn', onClick: onClose, autoFocus: true }, '关闭 (Esc)')
+          h('button', {
+            className: 'pa-btn',
+            onClick: async () => {
+              const ref = `${target.file}${target.line ? '#L' + target.line : ''}`;
+              const ok = await copyText(ref);
+              setCopyState(ok ? '已复制 ✓' : '复制失败');
+            },
+          }, copyState || '复制路径引用'),
+          h('button', { className: 'pa-btn', onClick: onClose, 'data-autofocus': '1' }, '关闭 (Esc)')
         )
       ),
       h('div', { className: 'pa-code-lines', ref: scrollRef },

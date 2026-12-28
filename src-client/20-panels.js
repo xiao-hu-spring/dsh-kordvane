@@ -13,7 +13,7 @@ function GraphView({ atlas, root, rpcCall, onOpenFile, onOpenPage, showToast }) 
       ? h(ModuleDepGraph, { atlas, root, rpcCall, onOpenFile, onOpenPage, showToast })
       : gTab === 'map'
         ? h(NavigationMapData, { atlas, onOpenFile, onOpenPage })
-        : h(WorkflowsView, { atlas, onOpenFile })
+        : h(WorkflowsView, { atlas, onOpenFile, showToast })
   );
 }
 
@@ -151,9 +151,13 @@ function ModuleDepGraph({ atlas, root, rpcCall, onOpenFile, onOpenPage, showToas
   const onPointerUp = () => { dragRef.current = null; };
   const selMod = selectedId ? byId.get(selectedId) : null;
   const copyModuleCtx = async (m) => {
-    const res = await rpcCall('moduleContext', { root, moduleId: m.id });
-    await copyText(res.text || m.summary);
-    showToast('已复制模块上下文，可直接粘贴给编码 AI');
+    try {
+      const res = await rpcCall('moduleContext', { root, moduleId: m.id });
+      const ok = await copyText(res.text || m.summary);
+      showToast(ok ? '已复制模块上下文，可直接粘贴给编码 AI' : '复制失败，请检查剪贴板权限');
+    } catch (e) {
+      showToast('获取模块上下文失败：' + (e.message || e));
+    }
   };
 
   return h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 } },
@@ -298,18 +302,18 @@ function NavigationMapData({ atlas, onOpenFile, onOpenPage }) {
   );
 }
 
-function WorkflowsView({ atlas, onOpenFile }) {
+function WorkflowsView({ atlas, onOpenFile, showToast }) {
   return h('div', { style: { flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 16 } },
     (atlas.workflows || []).length ? atlas.workflows.map((w) => h('div', { className: 'pa-card', key: w.name },
       h('div', { style: { fontWeight: 650, fontSize: 14, marginBottom: 4 } }, w.name),
       h('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: 12, marginBottom: 10 } }, w.summary),
       w.flowchart ? h('div', { style: { marginBottom: 10 } },
         h('div', { className: 'pa-group-label', style: { padding: '4px 0' } }, '执行流程图'),
-        h(MermaidBoundary, { key: 'flow-' + w.name, code: w.flowchart })
+        h(MermaidBoundary, { key: 'flow-' + w.name, code: w.flowchart, showToast })
       ) : null,
       (w.sequenceDiagram || w.mermaid) ? h('div', { style: { marginBottom: 10 } },
         h('div', { className: 'pa-group-label', style: { padding: '4px 0' } }, '调用时序图'),
-        h(MermaidBoundary, { key: 'seq-' + w.name, code: w.sequenceDiagram || w.mermaid })
+        h(MermaidBoundary, { key: 'seq-' + w.name, code: w.sequenceDiagram || w.mermaid, showToast })
       ) : null,
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 } },
         ...w.steps.map((s, idx) => h('div', { key: idx, style: { display: 'flex', alignItems: 'center', gap: 6 } },
@@ -327,12 +331,15 @@ function CardsView({ atlas, root, rpcCall, onOpenFile, showToast }) {
   const [q, setQ] = useState('');
   const [cards, setCards] = useState([]);
   const [expanded, setExpanded] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [loadErr, setLoadErr] = useState('');
 
   useEffect(() => {
     let alive = true;
+    setLoading(true); setLoadErr('');
     rpcCall('cards', { root, type: 'all', limit: 200 })
-      .then((list) => { if (alive) setCards(Array.isArray(list) ? list : []); })
-      .catch(() => { if (alive) setCards(atlas.cards || []); });
+      .then((list) => { if (alive) { setCards(Array.isArray(list) ? list : []); setLoading(false); } })
+      .catch((e) => { if (alive) { setCards(atlas.cards || []); setLoadErr((e && e.message) || String(e)); setLoading(false); } });
     return () => { alive = false; };
   }, [root, atlas.generatedAt]);
 
@@ -346,10 +353,15 @@ function CardsView({ atlas, root, rpcCall, onOpenFile, showToast }) {
   }, [cards, typeFilter, q]);
 
   const copyPack = async () => {
-    const r = await rpcCall('context', { root });
-    await copyText(r.text || '');
-    showToast('已复制 AI 精简上下文包，可直接粘贴给编码 AI');
+    try {
+      const r = await rpcCall('context', { root });
+      const ok = await copyText(r.text || '');
+      showToast(ok ? '已复制 AI 精简上下文包，可直接粘贴给编码 AI' : '复制失败，请检查剪贴板权限');
+    } catch (e) {
+      showToast('获取 AI 精简上下文失败：' + (e.message || e));
+    }
   };
+  const clearCardFilters = () => { setTypeFilter('all'); setQ(''); };
 
   const typeLabel = (t) => t === 'architecture' ? '架构设计' : t === 'spec' ? '代码规约' : '技术栈';
   const typeBadgeCls = (t) => t === 'architecture' ? 'pa-badge-brand' : t === 'spec' ? 'pa-badge-warn' : 'pa-badge-ok';
@@ -365,6 +377,15 @@ function CardsView({ atlas, root, rpcCall, onOpenFile, showToast }) {
       )
     ),
     h('div', { style: { flex: 1, overflowY: 'auto', padding: 18 } },
+      loading ? h('div', { className: 'pa-search-empty', style: { padding: '24px 4px' } }, '正在加载知识卡片…') :
+      loadErr && !cards.length ? h('div', { className: 'pa-search-empty', style: { padding: '24px 4px' } }, `加载知识卡片失败：${loadErr}`) :
+      !cards.length ? h('div', { className: 'pa-empty' },
+        h('div', { style: { maxWidth: 480, lineHeight: 1.8 } }, '当前知识库还没有知识卡片。点击「全量重建」或「增量更新」即可自动生成架构设计、代码规约与技术栈卡片。')
+      ) :
+      !filtered.length ? h('div', { className: 'pa-empty' },
+        h('div', { style: { marginBottom: 12 } }, '没有符合当前筛选条件的知识卡片'),
+        h('button', { className: 'pa-btn', onClick: clearCardFilters }, '清空筛选条件')
+      ) :
       h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 14, alignItems: 'start' } },
         ...filtered.map((c) => {
           const isOpen = expanded[c.id] || c.points.length <= 5;
@@ -373,7 +394,10 @@ function CardsView({ atlas, root, rpcCall, onOpenFile, showToast }) {
               h('span', { className: `pa-badge ${typeBadgeCls(c.type)}` }, typeLabel(c.type)),
               h('button', {
                 className: 'pa-btn pa-btn-ghost', style: { padding: '1px 6px', fontSize: 11 },
-                onClick: async () => { await copyText(`# ${c.title}\n${c.summary}\n${c.points.map((p) => '- ' + p).join('\n')}`); showToast('已复制卡片内容'); },
+                onClick: async () => {
+                  const ok = await copyText(`# ${c.title}\n${c.summary}\n${c.points.map((p) => '- ' + p).join('\n')}`);
+                  showToast(ok ? '已复制卡片内容' : '复制失败，请检查剪贴板权限');
+                },
               }, '复制')
             ),
             h('div', { style: { fontWeight: 650, fontSize: 13.5, marginBottom: 6, lineHeight: 1.4 } }, c.title),
