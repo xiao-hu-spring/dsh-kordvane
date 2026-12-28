@@ -1,0 +1,42 @@
+# @local/kordvane (Kordvane v0.5.3)
+
+Kordvane 是一个面向 DeepSeek Harness 的本地项目知识库插件，名字取自 cord（连接线索）与 vane（风向标/指针）：为复杂代码库建立结构清晰、可检索、可交给 AI 使用的知识地图。核心能力包括：**语义化层级知识树**（章节 → 功能子页 → 子机制，递归可折叠侧边栏）、结构化领域级项目知识库、Java/TS/Vue 深度代码解析（注解、REST 接口、Service 调用、JPA 实体、枚举、真实调用链、前后端跨端映射）、每页 Mermaid 图与可点击「图表来源」、多阶段「规划 → 检索 → 撰写 → 校验」AI 深度管线、知识卡片；**全文搜索（类名/字段/接口/页面正文/源码逐行）与高亮**；**人类阅读（`wiki/`）与 AI 调用（`ai/` 精简知识包 + 预算受控 `context`）分层**。
+
+## 目录结构
+
+- `package.json` / `cordis.patch.yml`：DSH bundle 清单与插入配置（含 `dsh.client` Web 声明）。
+- `index.js`：Host 入口。注册 `kordvane`、`kordvane_build` 工具、`systemPrompt` 引导段落与 `/kordvane` 鉴权 RPC 通道。
+- `lib/`
+  - `ignore.js`：默认忽略与 gitignore 风格匹配。
+  - `java-deep.js`：Java 深度解析（注解、Spring 接口参数/权限/摘要、Service 方法体调用、实体字段/表/关系、枚举、触发器）。
+  - `ts-deep.js`：TS/Vue 深度解析（requestClient/axios API 调用、前端路由、Vue 组件/props/emits、composables、枚举状态字典）。
+  - `parser.js` / `scanner.js`：多语言解析整合、嵌套子项目技术栈（Gradle/pnpm workspace）、tsconfig 别名、Java 类名→文件映射、跨端接口映射。
+  - `modules.js`：领域级模块划分（Java 领域包、前端 views/api/store 域、workspace 包）、角色、内聚度、循环依赖、枢纽、分层。
+  - `dossier.js`：模块代码档案与真实调用链（Controller→Service→Repository/实体）。
+  - `planner.js`：`wiki_plan.yaml` 解析、自动语义层级规划（章节/业务/前端）、LLM 层级大纲归一化与父子解析、模块意图匹配、证据构建、计划持久化。
+  - `llm.js`：LLM 层级规划 + 叶子页深度撰写管线（档案+源码摘录上下文、图表来源要求、引用校验）。
+  - `cards.js` / `writer.js`：知识卡片、深度 Wiki 渲染（接口/实体/ER/调用链/专题页/图表来源/父页章节汇总）、导航树 `buildNavigation`、`atlas.json` / `dossiers.json` / `manifest.json`（含 `nav`）落盘与增量保护、失效专题清理。
+  - `diagrams.js`：按页面语义生成差异化 Mermaid（领域分层调用图、架构领域图、ER、前后端端到端时序、清洗后的调用时序），全局去重并附图表来源。
+  - `aibrief.js`：AI 专用精简知识产物生成器（全局简报 `ai/context.md`、结构化索引 `ai/index.json`、逐模块 `ai/modules/<id>.md`，只保留高信号事实与 `文件#L行号` 引用）。
+  - `service.js`：任务编排（扫描→分析→档案→规划→静态写入→AI 撰写）、缓存、全文检索（符号/字段/接口/模型/页面正文/源码）、预算受控 `aiContext`、页面读写与源码定位。
+- `src-client/` → `node scripts/build-client.mjs` 生成 `client.js`（单文件 `ModuleLoader` bundle，注册侧边栏 `sidebar.panellist` 与中央 `main` 面板，支持专题/模块/知识卡片/搜索/图谱）。
+- `docs/ICON_PROMPT.md`：用于生成 Kordvane 徽章/插件图标的高保真生图 prompt 与导出规范。
+
+## 本地开发与测试
+
+```bash
+node scripts/build-client.mjs          # 重新生成 client.js
+node tests/run-tests.mjs               # 多语言引擎回归
+node tests/host-smoke.mjs              # Host 工具/RPC/提示注入冒烟
+node tests/ai-pipeline-test.mjs        # Mock LLM：规划+撰写+写回
+node tests/plan-test.mjs               # wiki_plan.yaml / scope / 专题规划
+node tests/benchmark.mjs               # 真实项目耗时基准
+```
+
+## 安装与重载
+
+通过 DSH 插件管理器安装本地目录 `kordvane/`（或 Plugins → Add plugin）。修改 `index.js` / `lib/*.js` 后对 entry `include:kordvane` 执行 `plugin_manager set_plugin enabled:true` 重新组合生效；修改 `src-client/` 后先 `node scripts/build-client.mjs`，客户端通过 HMR 热更新（必要时刷新页面）。
+
+## 详细用法
+
+见 [docs/DETAIL.md](docs/DETAIL.md)：静态深度档案、AI 专题管线、`wiki_plan.yaml` 干预、增量更新与手动编辑保护、工具说明与已知限制。

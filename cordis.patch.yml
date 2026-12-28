@@ -1,0 +1,8 @@
+- insert:
+    - id: kordvane
+      name: '@local/kordvane'
+      config:
+        outputDir: .kordvane
+        defaultLanguage: zh
+        defaultMode: static
+        autoInject: true
