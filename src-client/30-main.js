@@ -239,6 +239,38 @@ function ProjectHubModal({ currentRoot, suggestedRoots, recentRoots, initialTab,
   );
 }
 
+function QualityModal({ report, onClose }) {
+  const dialogRef = useDialogA11y(onClose);
+  const s = report?.summary || {};
+  const issues = report?.issues || [];
+  return h('div', { className: 'pa-modal-mask', onMouseDown: (e) => { if (e.target === e.currentTarget) onClose(); } },
+    h('div', { className: 'pa-modal', style: { width: 'min(820px, 92vw)', height: 'auto', maxHeight: '86vh' }, role: 'dialog', 'aria-modal': true, 'aria-label': '质量检测报告', ref: dialogRef },
+      h('div', { className: 'pa-modal-head' },
+        h('div', { style: { minWidth: 0 } },
+          h('strong', { style: { fontSize: 14 } }, '质量检测报告'),
+          h('div', { style: { fontSize: 11.5, color: 'var(--dsw-alias-label-secondary)', marginTop: 2 } }, `得分 ${report?.score ?? '-'} / 100 · 等级 ${report?.grade || '-'}`)
+        ),
+        h('button', { className: 'pa-btn pa-btn-ghost', onClick: onClose, title: '关闭' }, '×')
+      ),
+      h('div', { className: 'pa-hub-body', style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+        h('div', { className: 'pa-hub-hint', style: { lineHeight: 1.8 } },
+          `页面 ${s.pages ?? 0} · AI 页面 ${s.aiPages ?? 0}/${s.aiExpected ?? 0}（覆盖 ${s.aiCoverage ?? 0}%） · 源码引用 ${s.totalCitations ?? 0} 处（失效 ${s.brokenCitations ?? 0}）`,
+          s.stale ? ` · 代码已变更：+${s.changedFiles?.added ?? 0} ~${s.changedFiles?.modified ?? 0} -${s.changedFiles?.removed ?? 0}` : ''
+        ),
+        issues.length ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+          ...issues.map((it, i) => h('div', { key: i, className: 'pa-card', style: { padding: '10px 12px' } },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+              h('span', { className: 'pa-badge' + (it.severity === 'error' ? ' pa-badge-err' : it.severity === 'warn' ? ' pa-badge-warn' : '') }, it.severity || 'info'),
+              h('span', { style: { fontWeight: 600, fontSize: 12.5, color: 'var(--dsw-alias-label-primary)' } }, it.message || it.code)
+            ),
+            it.details?.length ? h('div', { className: 'pa-hub-hint', style: { marginTop: 6 } }, it.details.slice(0, 10).join('；')) : null
+          ))
+        ) : h('div', { className: 'pa-hub-hint' }, '未发现问题。')
+      )
+    )
+  );
+}
+
 function findNavTrail(nodes, targetId, trail = []) {
   for (const n of nodes || []) {
     const next = [...trail, n];
@@ -348,6 +380,7 @@ function MainPanel({ rpc }) {
   const [aiModel, setAiModel] = useState('');
   const [forceBuild, setForceBuild] = useState(false);
   const [toast, setToast] = useState('');
+  const [qualityReport, setQualityReport] = useState(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const toastTimer = useRef(null);
@@ -464,6 +497,7 @@ function MainPanel({ rpc }) {
       language: opts.language || lang,
       incremental: Boolean(opts.incremental),
       force: opts.force === undefined ? forceBuild : Boolean(opts.force),
+      forceAi: Boolean(opts.forceAi),
       aiMaxModules: aiMaxModules !== '' ? Number(aiMaxModules) : undefined,
       instructions: instructions || undefined,
       provider: aiProvider.trim() || undefined,
@@ -642,7 +676,10 @@ function MainPanel({ rpc }) {
             setPageNonce((n) => n + 1); // refresh article content (editing draft preserved)
           }
           if (st.job?.summary?.ai?.error) showToast(st.job.error || 'AI 撰写未完全完成，已保留已生成内容');
-          else if (st.job?.status === 'done') showToast('Kordvane 知识库生成完成');
+          else if (st.job?.status === 'done') {
+            const ai = st.job.summary?.ai;
+            showToast(`Kordvane 知识库生成完成${ai?.cached ? `（复用 ${ai.cached} 页 AI 缓存）` : ''}`);
+          }
         }
       } catch { /* transient RPC failure, keep polling */ }
     }, 1400);
@@ -794,8 +831,23 @@ function MainPanel({ rpc }) {
     try {
       const c = await rpc('changes', { root: root || data?.root });
       setChanges(c);
-      showToast(c.stale ? `检测到代码变更：+${c.addedCount} / 修改 ${c.modifiedCount} / -${c.removedCount}，可点击「增量更新」` : '代码与 Wiki 完全同步');
+      showToast(c.stale ? `检测到代码变更：+${c.addedCount} / 修改 ${c.modifiedCount} / -${c.removedCount}，可点击「AI 增量更新」` : '代码与 Wiki 完全同步');
     } catch (e) { showToast(e.message); }
+  };
+
+  const doQualityCheck = async () => {
+    try {
+      const report = await rpc('quality', { root: root || data?.root });
+      setQualityReport(report);
+      setData((prev) => prev ? {
+        ...prev,
+        quality: {
+          score: report.score, grade: report.grade, generatedAt: report.generatedAt,
+          summary: report.summary, issues: (report.issues || []).slice(0, 10),
+        },
+      } : prev);
+      showToast(`质量检测完成：${report.score} 分（${report.grade}）`);
+    } catch (e) { showToast('质量检测失败：' + (e.message || String(e))); }
   };
 
   const doSavePage = async () => {
@@ -1024,6 +1076,25 @@ function MainPanel({ rpc }) {
   const rootDisplay = root || data?.root || '';
   const chCount = changes?.stale ? (changes.addedCount + changes.modifiedCount + changes.removedCount) : 0;
   const job = data?.job;
+  const lastAi = (job?.summary?.ai && job.summary.ai.tasks) ? job.summary.ai : (data?.aiStats || null);
+  const lastAiUsage = lastAi?.usage || {};
+  const inputTok = lastAiUsage.inputTokens ?? lastAiUsage.promptTokens ?? lastAiUsage.input_tokens ?? lastAiUsage.prompt_tokens ?? lastAiUsage.input;
+  const outputTok = lastAiUsage.outputTokens ?? lastAiUsage.completionTokens ?? lastAiUsage.output_tokens ?? lastAiUsage.completion_tokens ?? lastAiUsage.output;
+  const tokenText = (inputTok != null || outputTok != null)
+    ? ` · Token ${Number(inputTok || 0).toLocaleString()}→${Number(outputTok || 0).toLocaleString()}`
+    : '';
+  const lastAiText = lastAi ? `上次 AI 生成：${lastAi.tasks || 0} 项，缓存复用 ${lastAi.cached || 0} 项${tokenText}` : '';
+  const aiExpectedPages = pages.filter((p) => p.id === '01-overview' || p.id === '02-architecture' || p.group === 'modules' || p.group === 'topics');
+  const affectedPageSet = new Set(changes?.affectedPages || []);
+  const estimatedAiPages = aiExpectedPages.filter((p) => !p.aiEnhanced || affectedPageSet.has(p.id)).length;
+  const estimateBits = [];
+  if (aiExpectedPages.length) estimateBits.push(`预计下次 AI 更新：${estimatedAiPages} 页（共 ${aiExpectedPages.length} 个核心页面）`);
+  if (lastAi?.tasks > 0) {
+    const totalTok = (Number(inputTok) || 0) + (Number(outputTok) || 0);
+    if (totalTok > 0 && estimatedAiPages > 0) estimateBits.push(`约 ${Math.round(totalTok * estimatedAiPages / lastAi.tasks).toLocaleString()} Token`);
+    if (lastAi.elapsedMs && estimatedAiPages > 0) estimateBits.push(`约 ${Math.max(1, Math.round(lastAi.elapsedMs * estimatedAiPages / lastAi.tasks / 1000))} 秒`);
+  }
+  const aiEstimateText = estimateBits.join(' · ');
   const jobStartedMs = job?.startedAt ? Date.parse(job.startedAt) : NaN;
   const elapsedSec = isRunning && Number.isFinite(jobStartedMs) ? Math.max(0, Math.floor((nowMs - jobStartedMs) / 1000)) : 0;
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || '');
@@ -1104,12 +1175,28 @@ function MainPanel({ rpc }) {
           title: '全量重新扫描并用 AI 深度生成（消耗 Token）',
           onClick: () => {
             if (typeof window !== 'undefined' && !window.confirm('AI 全量重建会调用模型重新生成全部模块的深度解析（消耗 Token），确定继续？')) return;
-            doBuild({ incremental: false, force: false });
+            doBuild({ incremental: false, force: false, forceAi: true });
           },
         }, 'AI 全量重建') : null
       ),
       h('div', { style: { fontSize: 11.5, color: 'var(--dsw-alias-label-secondary)' } },
         `说明：所有生成均由 AI 完成：先生成结构化 Wiki 骨架，再由所选模型补充模块与架构文档。默认复用 DSH 当前模型（${data?.llmModel || '未检测到，可手动填写'}），无需额外付费订阅。你也可以直接修改仓库内 ${data?.outputDir || '.kordvane'}/kordvane.yaml 引导生成。`)
+      ,
+      h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 11.5, color: 'var(--dsw-alias-label-secondary)' } },
+        h('span', null,
+          data?.gitHooks?.disabled ? 'Git 自动更新：已禁用'
+            : data?.gitHooks?.supported
+              ? (data.hasWiki
+                ? (data.gitHooks.installed ? 'Git 自动更新：已启用（推送/拉取触发 AI 增量更新）' : 'Git 自动更新：未安装')
+                : 'Git 自动更新：生成知识库后自动启用')
+              : 'Git 自动更新：当前项目不是 Git 仓库'),
+        data?.hasWiki ? h('button', {
+          className: 'pa-btn', onClick: doQualityCheck,
+          title: '检测 AI 覆盖、引用完整性、页面过短与滞后状态',
+        }, data.quality ? `质量检测 · ${data.quality.score} 分` : '运行质量检测') : null,
+        lastAiText ? h('span', null, lastAiText) : null
+        , aiEstimateText ? h('span', null, aiEstimateText) : null
+      )
     ) : null,
 
     // Progress banner
@@ -1202,6 +1289,7 @@ function MainPanel({ rpc }) {
       onForgetRoot: forgetRoot,
       onImport: async (opts) => { const res = await importKnowledgeBase(opts); if (res.ok) { setHubOpen(false); showToast(res.message || '导入完成'); } return res; },
     }) : null,
+    qualityReport ? h(QualityModal, { report: qualityReport, onClose: () => setQualityReport(null) }) : null,
     modalTarget ? h(CodeViewerModal, { target: modalTarget, root: root || data?.root, rpcCall: rpc, onClose: () => setModalTarget(null) }) : null,
     toast ? h('div', { className: 'pa-toast' }, toast) : null
   );

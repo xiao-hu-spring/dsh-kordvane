@@ -5,6 +5,7 @@ import { KordvaneService } from './lib/service.js';
 import { detectChanges } from './lib/writer.js';
 import { dossierToText } from './lib/dossier.js';
 import path from 'node:path';
+import { formatQualityReport } from './lib/quality.js';
 
 export const name = 'kordvane';
 export const inject = ['tools'];
@@ -94,14 +95,14 @@ export function apply(ctx, rawConfig = {}) {
   // ---------------- AI Tools ----------------
   const wikiTool = toolDef({
     name: 'kordvane',
-    description: 'Query the Kordvane knowledge base with token-bounded AI context. Use action="context" first for a budgeted, citation-rich brief (relevant modules + signatures + fields + endpoint/source hits) instead of loading whole human pages. Other actions: search (full-text across class/field/endpoint/wiki prose/source), module (brief by default; detail="full" for complete dossier), page (trimmed by default; detail="full" for full Markdown), symbol, impact, api, models, cards, changes, overview. Human-readable narrative Wiki lives in .kordvane/wiki/; AI-compact pack lives in .kordvane/ai/. Prefer this before broad grep or many file reads.',
+    description: 'Query the Kordvane knowledge base with token-bounded AI context. Use action="context" first for a budgeted, citation-rich brief (relevant modules + signatures + fields + endpoint/source hits) instead of loading whole human pages. Other actions: search (full-text across class/field/endpoint/wiki prose/source), module (brief by default; detail="full" for complete dossier), page (trimmed by default; detail="full" for full Markdown), symbol, impact, api, models, cards, changes, quality, overview. Human-readable narrative Wiki lives in .kordvane/wiki/; AI-compact pack lives in .kordvane/ai/. Prefer this before broad grep or many file reads.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         action: {
-          type: 'string', enum: ['context', 'overview', 'search', 'module', 'page', 'symbol', 'impact', 'api', 'models', 'cards', 'changes'],
-          description: 'context: budget-bounded compact AI context relevant to query (modules+signatures+fields+endpoints+wiki/source hits; no query returns the compact global brief) | overview: compact project & domain map | search: full-text across symbols/fields/endpoints/models/modules/wiki prose/source code | module: module dossier; brief by default, detail="full" for controllers/services/entities/call chains (needs query) | page: read a wiki page Markdown including topics/* (query = page id or title keyword); trimmed to ~12k chars unless detail="full" | symbol: find definitions by name (query) | impact: change blast radius of a file or symbol (query) | api: search endpoints | models: search data models | cards: knowledge cards | changes: code changes since wiki generation.',
+          type: 'string', enum: ['context', 'overview', 'search', 'module', 'page', 'symbol', 'impact', 'api', 'models', 'cards', 'changes', 'quality'],
+          description: 'context: budget-bounded compact AI context relevant to query (modules+signatures+fields+endpoints+wiki/source hits; no query returns the compact global brief) | overview: compact project & domain map | search: full-text across symbols/fields/endpoints/models/modules/wiki prose/source code | module: module dossier; brief by default, detail="full" for controllers/services/entities/call chains (needs query) | page: read a wiki page Markdown including topics/* (query = page id or title keyword); trimmed to ~12k chars unless detail="full" | symbol: find definitions by name (query) | impact: change blast radius of a file or symbol (query) | api: search endpoints | models: search data models | cards: knowledge cards | changes: code changes since wiki generation | quality: validate AI coverage, citation integrity, thin pages, diagrams and stale content.',
         },
         query: { type: 'string', description: 'Keyword, module name, symbol name, page id or file path. Required for module, symbol, impact, search; optional filter for api, models, cards, page.' },
         limit: { type: 'integer', description: 'Maximum results to return (default 15, max 50).' },
@@ -122,8 +123,13 @@ export function apply(ctx, rawConfig = {}) {
         const ch = await detectChanges(root, service.scanOptions());
         if (!ch.hasWiki) return `该项目尚未生成 Wiki（${root}）。可调用 kordvane_build({action:"build"}) 生成。`;
         return ch.stale
-          ? `代码自上次 Wiki 生成后发生了变化：新增 ${ch.addedCount} 个、修改 ${ch.modifiedCount} 个、删除 ${ch.removedCount} 个文件。\n受影响模块：${ch.affectedModuleIds.slice(0, 30).join(', ')}\n建议受影响部分使用 kordvane_build({action:"update", mode:"static"}) 增量更新。`
+          ? `代码自上次 Wiki 生成后发生了变化：新增 ${ch.addedCount} 个、修改 ${ch.modifiedCount} 个、删除 ${ch.removedCount} 个文件。\n受影响模块：${ch.affectedModuleIds.slice(0, 30).join(', ')}\n建议受影响部分使用 kordvane_build({action:"update", mode:"ai"}) 增量更新。`
           : `Wiki 与当前代码保持同步（上次生成：${ch.lastGeneratedAt}）。`;
+      }
+
+      if (action === 'quality') {
+        const report = await service.checkQuality(root);
+        return formatQualityReport(report, (report.language || 'zh') !== 'en');
       }
 
       let { atlas } = service.getState(root);
@@ -134,7 +140,7 @@ export function apply(ctx, rawConfig = {}) {
           atlas = service.getState(root).atlas;
           if (!atlas) return `已为 ${root} 尝试自动构建 Wiki 但未完成，请稍后重试或使用 kordvane_build。`;
         } else {
-          return `该项目尚未生成 Kordvane（目录：${root}）。建议先调用 kordvane_build({action:"build", mode:"static"}) 生成完整索引。`;
+          return `该项目尚未生成 Kordvane（目录：${root}）。建议先调用 kordvane_build({action:"build"}) 生成完整索引。`;
         }
       }
 
@@ -328,6 +334,15 @@ export function apply(ctx, rawConfig = {}) {
     return () => { try { d1(); } catch {} try { d2(); } catch {} };
   }, 'kordvane: agent tools');
 
+  // Git hook triggers are written by project hooks and consumed in the background.
+  ctx.effect(() => {
+    const tick = () => { service.pollGitHooks().catch(() => { /* ignore transient git/scan errors */ }); };
+    const timer = setInterval(tick, 2500);
+    timer.unref?.();
+    tick();
+    return () => clearInterval(timer);
+  }, 'kordvane: git hook watcher');
+
   // ---------------- Authenticated RPC for Client panel ----------------
   // Wait for both services: during boot `connection` can activate before the HTTP
   // listener (`webServer`). rpc.handle() needs webServer to register the route,
@@ -359,6 +374,7 @@ export function apply(ctx, rawConfig = {}) {
                 languageExplicit: Boolean(p.language),
                 incremental: Boolean(p.incremental),
                 force: Boolean(p.force),
+                forceAi: Boolean(p.forceAi),
                 instructions: p.instructions || '',
                 aiMaxModules: p.aiMaxModules !== undefined && p.aiMaxModules !== '' ? Number(p.aiMaxModules) : undefined,
                 provider: p.provider || undefined,
@@ -370,6 +386,9 @@ export function apply(ctx, rawConfig = {}) {
               break;
             case 'changes':
               value = await detectChanges(service.rootOf(p), service.scanOptions());
+              break;
+            case 'quality':
+              value = await service.checkQuality(service.rootOf(p));
               break;
             case 'page':
               value = await service.readPage(service.rootOf(p), p.pageId, Boolean(p.withStale));

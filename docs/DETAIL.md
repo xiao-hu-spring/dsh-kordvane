@@ -104,13 +104,30 @@ scope:
 1. 插件已安装并启用后，点击 DSH 左侧边栏 **「Kordvane」** 图标。
 2. 点击顶部「打开项目」选择目标项目：已有知识库会直接进入阅读；没有知识库的项目会在打开后自动开始 AI 生成（首次会消耗模型 Token）。弹窗同时提供「导入知识库」页签。
 3. 生成过程先构建结构化 Wiki 骨架，再由所选模型补充模块与架构文档；进度显示在面板顶部，完成后直接进入阅读。
-4. 已有知识库时，顶部「AI 增量更新 / AI 深度补强」处理变更或尚未深化的页面；「高级选项」中可设置输出语言、最多深化模块数、Provider/Model、给 AI 的引导语、是否覆盖手动修改页面，并提供「AI 全量重建」。
+4. 已有知识库时，顶部「AI 增量更新 / AI 深度补强」处理变更或尚未深化的页面；「高级选项」中可设置输出语言、最多深化模块数、Provider/Model、给 AI 的引导语、是否覆盖手动修改页面，并提供「AI 全量重建」、Git 自动更新状态与「运行质量检测」。
 5. 代码改动后点顶部「AI 增量更新」：只更新受影响模块页与相关专题；手动编辑过的页面会被保护（侧边栏有「改」徽标），手动内容不会被覆盖。
 6. 所有产物位于 `<项目>/.kordvane/`：
    - `wiki/` Markdown（可 `git add .kordvane` 与团队共享）
    - `atlas.json` 机器索引、`dossiers.json` 完整代码档案、`plan.json` 专题计划（含 parentId/depth/order 层级）、`manifest.json` 哈希状态与 `nav` 导航树、`cards/` 知识卡片。
-   - `ai/context.md`、`ai/index.json`、`ai/modules/<id>.md`：面向编码 AI 的精简知识包（与人类 Wiki 分离，可按需直接读取或由 `kordvane action:"context"` 使用）。
+   - `ai/context.md`、`ai/index.json`、`ai/concepts.json`、`ai/modules/<id>.md`：面向编码 AI 的精简知识包与业务用语映射（与人类 Wiki 分离，可按需直接读取或由 `kordvane action:"context"` 使用）。
+   - `quality.json` / `quality.md`：最新质量检测报告（AI 覆盖、引用完整性、过短/缺图页面、文件与导航完整性、代码滞后状态）。
 7. `/knowledge` 等价操作：在对话中让 AI 调用 `kordvane_build({action:"write_page", query:"<页面id>", content:"..."})` 即可重写/补充任意专题或模块页；也可在面板直接「编辑 Markdown」。
+
+### Git 钩子自动增量更新
+
+当 Git 仓库生成或打开已有知识库时，Kordvane 会在 `.git/hooks/` 中幂等安装 `pre-push`、`post-merge`、`post-rewrite` 三个钩子块（尊重 `core.hooksPath`，保留用户原有钩子内容并加标记）。钩子只负责把事件写入 `.git/kordvane/queue/` 队列；DSH Host 每 2.5 秒检查队列，用上次生成记录的 `manifest.git.head` 到当前 HEAD 的 `git diff` 计算**变更文件**，自动以 AI 模式做增量更新，未变更时不触发重新生成。推送/拉取发生时 DSH 未运行也不丢事件：下次 Host 启动后会检查 DSH 工作区/已打开过的项目，或下次在面板打开该项目时消费队列。可在插件配置中设置 `gitHooks: false` 关闭自动更新。
+
+### 质量检测
+
+每次生成结束会自动运行质量检测，也可在「高级选项」点「运行质量检测」或在对话中调用 `kordvane({action:"quality"})`。检测项包括：AI 页面覆盖率、AI 正文中 `文件#L行号` / `文件:起始-结束` 引用是否存在且行号有效、页面是否过短/缺少 Mermaid、清单页面文件是否缺失、导航节点是否指向不存在页面、代码是否相对生成时发生 Git/文件变更、手动修改页面统计。报告写入 `.kordvane/quality.json` 与 `quality.md`，并在面板中展示分数、等级和问题明细。
+
+### 业务用语映射与生成成本
+
+- `atlas.concepts` 和 `ai/concepts.json` 保存「业务用语 → 类/方法/组件/接口」映射，`glossary.md` 新增「业务用语 → 代码标识符」对照表；`search` / `context` 会用映射扩展查询（例如「委托单」会提升 `EntrustOrderService` 等符号和所属模块的排序）。
+- AI 页面正文按「系统提示 + 完整任务提示 + 模型 + maxTokens」签名缓存：构建、增量更新或重新打开项目时，如果某页提示签名和模型未变且已有 AI 正文，则跳过该页模型调用，并在任务摘要/完成提示中显示缓存复用数量。
+- 专题规划在 `plan.json` 配置签名不变时复用，不重复消耗规划 Token；「AI 全量重建」会显式绕过页面缓存重新生成，并继续消耗模型 Token。
+- 模型调用会累积 `usage` 区块中的 Token 统计并写入任务摘要；可通过 `kordvane_build` 状态或面板任务摘要查看。
+- 「高级选项」会根据当前变更、尚未 AI 深化的核心页面与上次平均用量，给出下次 AI 更新的预计页数、Token 与耗时参考（仅为估算，实际受模型与缓存命中影响）。
 
 ## 四、给编码智能体的工具
 
@@ -119,7 +136,7 @@ scope:
   - `overview`：精简项目速览与模块地图（前 20 模块），首次对陌生项目调用会自动建立索引。
   - `module`：默认返回紧凑模块简报（接口、服务方法签名、实体字段、枚举、调用链、前端映射，带行号）；传 `detail:"full"` 返回完整深度档案与文件清单。
   - `page`：读 Wiki 页面 Markdown，支持 `topics/*`、`modules/*`、`api-reference` 等；默认截断到约 12k 字符，传 `detail:"full"` 取全文（上限 45000 字符）。
-  - `search`：全文检索类名/方法/字段/接口/模型/Wiki 正文/源码逐行，返回 `file#line` 与片段；`symbol` / `impact` / `api` / `models` / `cards` / `changes`。
+  - `search`：全文检索类名/方法/字段/接口/模型/Wiki 正文/源码逐行，返回 `file#line` 与片段，并用业务用语映射扩展查询；`symbol` / `impact` / `api` / `models` / `cards` / `changes` / `quality`。
 - **`kordvane_build`**
   - `build` / `update` / `status` / `write_page` / `cancel`；`mode: "static" | "ai"`。
   - 系统提示会指导 AI：先 `kordvane({action:"context", query:"任务关键词", budget:6000})` 取精简上下文，再按需 `module`（brief）/ `symbol` / `impact` / `page`（按需 full）；人类完整阅读走面板/`wiki/`，避免把长页整篇塞给模型。
