@@ -4,6 +4,7 @@
 import { KordvaneService } from './lib/service.js';
 import { detectChanges } from './lib/writer.js';
 import { dossierToText } from './lib/dossier.js';
+import path from 'node:path';
 
 export const name = 'kordvane';
 export const inject = ['tools'];
@@ -133,7 +134,7 @@ export function apply(ctx, rawConfig = {}) {
           atlas = service.getState(root).atlas;
           if (!atlas) return `已为 ${root} 尝试自动构建 Wiki 但未完成，请稍后重试或使用 kordvane_build。`;
         } else {
-          return `该项目尚未生成 Kordvane（目录：${root}）。建议先调用 kordvane_build({action:"build", mode:"static"}) 在几秒内生成完整索引。`;
+          return `该项目尚未生成 Kordvane（目录：${root}）。建议先调用 kordvane_build({action:"build", mode:"static"}) 生成完整索引。`;
         }
       }
 
@@ -328,7 +329,10 @@ export function apply(ctx, rawConfig = {}) {
   }, 'kordvane: agent tools');
 
   // ---------------- Authenticated RPC for Client panel ----------------
-  ctx.inject(['connection'], (cctx) => {
+  // Wait for both services: during boot `connection` can activate before the HTTP
+  // listener (`webServer`). rpc.handle() needs webServer to register the route,
+  // and a failed early attempt would otherwise never be retried.
+  ctx.inject(['connection', 'webServer'], (cctx) => {
     cctx.effect(() => {
       const channel = '/kordvane';
       const disposePromise = cctx.connection.rpc.handle(channel, async (method, payload = {}, signal) => {

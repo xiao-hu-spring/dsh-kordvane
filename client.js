@@ -167,6 +167,25 @@ button.pa-breadcrumb-item:hover { color: var(--pa-blue); text-decoration: underl
 .pa-nav-section:hover { color: var(--pa-blue); }
 .pa-nav-row-top .pa-nav-section { font-weight: 650; }
 .pa-nav-children { padding-left: 0; }
+.pa-welcome-wrap { flex: 1; min-height: 0; overflow-y: auto; display: flex; align-items: center; justify-content: center; padding: 28px 24px 44px; }
+.pa-welcome { width: min(680px, 100%); box-sizing: border-box; padding: 34px 38px 28px; border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,0.18)); border-radius: 16px; background: linear-gradient(180deg, var(--pa-blue-soft) 0%, var(--dsw-alias-bg-base, #ffffff) 38%); text-align: center; box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+.pa-welcome-icon { width: 60px; height: 60px; margin: 0 auto 14px; border-radius: 16px; display: flex; align-items: center; justify-content: center; background: var(--dsw-alias-bg-base, #ffffff); box-shadow: 0 0 0 1px var(--pa-blue-border), 0 8px 20px color-mix(in srgb, var(--pa-blue) 14%, transparent); }
+.pa-welcome-icon img { display: block; border-radius: 12px; }
+.pa-welcome-kicker { font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--pa-blue); }
+.pa-welcome h2 { margin: 6px 0 10px; font-size: 22px; line-height: 1.4; font-weight: 700; color: var(--dsw-alias-label-primary, #1f2328); }
+.pa-welcome-lead { max-width: 500px; margin: 0 auto 18px; font-size: 13px; line-height: 1.75; color: var(--dsw-alias-label-secondary, #666); }
+.pa-welcome-path { display: flex; align-items: center; gap: 10px; max-width: 100%; margin: 0 auto 16px; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,0.18)); border-radius: 8px; background: var(--dsw-alias-bg-base, #ffffff); text-align: left; }
+.pa-welcome-path-label { flex-shrink: 0; font-size: 11.5px; font-weight: 600; color: var(--dsw-alias-label-secondary, #666); }
+.pa-welcome-path-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--pa-blue); }
+.pa-welcome-points { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 0 22px; }
+.pa-welcome-point { padding: 3px 10px; border: 1px solid var(--pa-blue-border); border-radius: 999px; background: var(--dsw-alias-bg-base, #ffffff); color: var(--pa-blue); font-size: 11.5px; line-height: 18px; }
+.pa-welcome-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.pa-btn-lg { padding: 8px 22px; border-radius: 8px; font-size: 13.5px; line-height: 22px; }
+.pa-welcome-links { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--dsw-alias-border-l1); font-size: 12px; }
+.pa-welcome-sep { color: var(--dsw-alias-label-secondary, #666); opacity: .45; }
+.pa-welcome-hint { max-width: 520px; margin: 14px auto 0; font-size: 11.5px; line-height: 1.7; color: var(--dsw-alias-label-secondary, #666); }
+.pa-link:focus-visible { outline: 2px solid var(--pa-blue-border); outline-offset: 1px; border-radius: 4px; }
+@media (max-width: 720px) { .pa-welcome { padding: 26px 20px 22px; } .pa-welcome h2 { font-size: 19px; } }
 @media (max-width: 1240px) { .pa-toc { display: none; } }
 @media (max-width: 960px) { .pa-sidebar { width: 196px; } }
 `;
@@ -1502,7 +1521,6 @@ function CardsView({ atlas, root, rpcCall, onOpenFile, showToast }) {
 
 const LS_ROOT_KEY = 'kordvane:lastRoot';
 const LS_LANG_KEY = 'kordvane:lang';
-const LS_MODE_KEY = 'kordvane:mode';
 const LS_RECENT_KEY = 'kordvane:recentRoots';
 
 function lsGet(k, def) { try { return localStorage.getItem(k) || def; } catch { return def; } }
@@ -1618,13 +1636,11 @@ function shortRootLabel(r) {
   return s.split(/[\\/]/).filter(Boolean).slice(-2).join('/') || s || '未选择';
 }
 
-function ProjectHubModal({ currentRoot, suggestedRoots, recentRoots, initialTab, defaultMode, onClose, onOpenRoot, onCreate, onImport }) {
-  const [tab, setTab] = useState(initialTab || 'switch');
+function ProjectHubModal({ currentRoot, suggestedRoots, recentRoots, initialTab, onClose, onOpenRoot, onForgetRoot, onImport }) {
+  const [tab, setTab] = useState(initialTab === 'import' ? 'import' : 'open');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [openPath, setOpenPath] = useState('');
-  const [newPath, setNewPath] = useState('');
-  const [newMode, setNewMode] = useState(defaultMode === 'ai' ? 'ai' : 'static');
   const [importSource, setImportSource] = useState('');
   const [importTarget, setImportTarget] = useState(currentRoot || '');
   useEffect(() => { setImportTarget(currentRoot || ''); }, [currentRoot]);
@@ -1657,12 +1673,11 @@ function ProjectHubModal({ currentRoot, suggestedRoots, recentRoots, initialTab,
   const doOpen = (p) => {
     const root = cleanPathInput(p);
     if (!root) { setError('请输入项目目录'); return; }
-    run('switch', () => onOpenRoot(root));
-  };
-  const doCreate = () => {
-    const root = cleanPathInput(newPath);
-    if (!root) { setError('请输入项目目录'); return; }
-    run('create', () => onCreate({ root, mode: newMode }));
+    run('open', async () => {
+      const res = await onOpenRoot(root);
+      if (res && !res.ok && res.error && /不存在|ENOENT|not found|no such/i.test(res.error)) onForgetRoot?.(root);
+      return res;
+    });
   };
   const doImport = () => {
     const source = cleanPathInput(importSource);
@@ -1687,22 +1702,22 @@ function ProjectHubModal({ currentRoot, suggestedRoots, recentRoots, initialTab,
         ),
         h('button', { className: 'pa-btn pa-btn-ghost', onClick: onClose, disabled: Boolean(busy), title: '关闭' }, '×')
       ),
-      h('div', { className: 'pa-hub-tabs' }, tabBtn('switch', '切换项目'), tabBtn('create', '新建知识库'), tabBtn('import', '导入知识库')),
+      h('div', { className: 'pa-hub-tabs' }, tabBtn('open', '打开项目'), tabBtn('import', '导入知识库')),
       h('div', { className: 'pa-hub-body' },
         error ? h('div', { className: 'pa-hub-error' }, error) : null,
-        tab === 'switch' ? h('div', null,
-          h('div', { className: 'pa-hub-section-title' }, '最近项目 / 工作区'),
+        tab === 'open' ? h('div', null,
+          h('div', { className: 'pa-hub-section-title' }, '最近项目'),
           roots.length ? h('div', { className: 'pa-hub-list' },
             ...roots.map((r) => {
               const isCur = Boolean(currentRoot) && r.toLowerCase() === currentRoot.toLowerCase();
               return h('button', {
                 key: r, type: 'button', title: r, disabled: Boolean(busy),
                 className: 'pa-hub-item' + (isCur ? ' pa-hub-item-current' : ''),
-                onClick: () => { if (isCur) { if (!busy) onClose(); } else doOpen(r); },
+                onClick: () => doOpen(r),
               },
                 h('span', { className: 'pa-hub-item-name' }, shortRootLabel(r)),
                 isCur ? h('span', { className: 'pa-badge pa-badge-brand' }, '当前') : null,
-                h('span', { className: 'pa-hub-item-go' }, isCur ? '已打开' : (busy === 'switch' ? '打开中…' : '打开 →'))
+                h('span', { className: 'pa-hub-item-go' }, busy === 'open' ? '打开中…' : '打开 →')
               );
             })
           ) : h('div', { className: 'pa-hub-hint' }, '暂无最近项目；可在下方输入项目目录打开。'),
@@ -1715,31 +1730,9 @@ function ProjectHubModal({ currentRoot, suggestedRoots, recentRoots, initialTab,
               onKeyDown: (e) => onEnter(e, () => doOpen(openPath)),
               disabled: Boolean(busy),
             }),
-            h('button', { className: 'pa-btn pa-btn-primary', disabled: Boolean(busy), onClick: () => doOpen(openPath) }, busy === 'switch' ? '正在打开…' : '打开项目')
+            h('button', { className: 'pa-btn pa-btn-primary', disabled: Boolean(busy) || !cleanPathInput(openPath), onClick: () => doOpen(openPath) }, busy === 'open' ? '正在打开…' : '打开项目')
           ),
-          h('div', { className: 'pa-hub-hint' }, '切换项目不会复制或删除原项目数据；若目标目录尚无知识库，会进入新建/导入入口。')
-        ) : tab === 'create' ? h('div', null,
-          h('div', { className: 'pa-hub-section-title' }, '为项目目录新建知识库'),
-          h('label', { className: 'pa-field-label' }, '项目目录（需已存在）'),
-          h('div', { className: 'pa-form-row', style: { marginTop: 0 } },
-            h('input', {
-              className: 'pa-input', style: { flex: 1, minWidth: 240 }, value: newPath,
-              placeholder: '输入项目绝对路径，例如 D:/projects/my-project',
-              onChange: (e) => setNewPath(e.target.value),
-              onKeyDown: (e) => onEnter(e, doCreate),
-              disabled: Boolean(busy),
-            }),
-            h('button', { className: 'pa-btn', disabled: Boolean(busy), onClick: () => setNewPath(currentRoot || '') }, '使用当前目录')
-          ),
-          h('label', { className: 'pa-field-label', style: { marginTop: 12 } }, '生成方式'),
-          h('select', { className: 'pa-select', value: newMode, onChange: (e) => setNewMode(e.target.value), disabled: Boolean(busy) },
-            h('option', { value: 'static' }, '静态极速（零 Token，几秒出结果）'),
-            h('option', { value: 'ai' }, 'AI 深度（调用当前已配置模型）')
-          ),
-          h('div', { className: 'pa-hub-hint', style: { marginTop: 10 } }, '知识库将创建在目标项目的 .kordvane/ 目录下，不修改业务源码。若目标已有知识库，会先询问并保留手动修改过的页面。'),
-          h('div', { className: 'pa-form-actions' },
-            h('button', { className: 'pa-btn pa-btn-primary', disabled: Boolean(busy) || !cleanPathInput(newPath), onClick: doCreate }, busy === 'create' ? '正在创建知识库…' : '新建并生成知识库')
-          )
+          h('div', { className: 'pa-hub-hint' }, '有知识库的项目会直接进入阅读；没有知识库的项目会在打开后自动开始 AI 生成。')
         ) : h('div', null,
           h('div', { className: 'pa-hub-section-title' }, '从本地目录导入已有知识库'),
           h('label', { className: 'pa-field-label' }, '来源路径'),
@@ -1812,9 +1805,8 @@ function MainPanel({ rpc }) {
   const [root, setRoot] = useState(() => lsGetCompat(LS_ROOT_KEY, ''));
   const [recentRoots, setRecentRoots] = useState(() => loadRecentRoots());
   const [hubOpen, setHubOpen] = useState(false);
-  const [hubTab, setHubTab] = useState('switch');
+  const [hubTab, setHubTab] = useState('open');
   const [lang, setLang] = useState(() => lsGetCompat(LS_LANG_KEY, 'zh'));
-  const [mode, setMode] = useState(() => lsGetCompat(LS_MODE_KEY, 'static'));
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1859,7 +1851,14 @@ function MainPanel({ rpc }) {
       return next;
     });
   }, []);
-  const openHub = useCallback((t = 'switch') => { setHubTab(t); setHubOpen(true); }, []);
+  const forgetRoot = useCallback((r) => {
+    setRecentRoots((prev) => {
+      const next = prev.filter((x) => x.toLowerCase() !== String(r || '').toLowerCase());
+      lsSet(LS_RECENT_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+  const openHub = useCallback((t = 'open') => { setHubTab(t === 'import' ? 'import' : 'open'); setHubOpen(true); }, []);
 
   const [buildMenuOpen, setBuildMenuOpen] = useState(false);
   const [aiMaxModules, setAiMaxModules] = useState('');
@@ -1950,8 +1949,8 @@ function MainPanel({ rpc }) {
     const nr = cleanPathInput(nextRoot);
     if (!nr) return { ok: false, error: '请输入项目目录' };
     if (!opts.skipDraftCheck) {
-      if (isRunning && typeof window !== 'undefined' && !window.confirm('当前项目正在生成知识库，切换后生成仍会在后台继续。确定切换吗？')) return { ok: false, cancelled: true };
-      if (dirtyDraftRef.current && typeof window !== 'undefined' && !window.confirm('当前知识库页面有未保存的修改，切换项目后将丢失。确定切换吗？')) return { ok: false, cancelled: true };
+      if (isRunning && typeof window !== 'undefined' && !window.confirm('当前项目正在生成知识库，打开其他项目后生成仍会在后台继续。确定打开吗？')) return { ok: false, cancelled: true };
+      if (dirtyDraftRef.current && typeof window !== 'undefined' && !window.confirm('当前知识库页面有未保存的修改，打开其他项目后将丢失。确定打开吗？')) return { ok: false, cancelled: true };
     }
     setLoading(true);
     try {
@@ -1977,29 +1976,33 @@ function MainPanel({ rpc }) {
     }
   };
 
-  const createKnowledgeBase = async ({ root: targetRoot, mode: buildMode }) => {
+  const startBuild = async (targetRoot, opts = {}) => {
+    await rpc('build', {
+      root: targetRoot,
+      mode: 'ai',
+      language: opts.language || lang,
+      incremental: Boolean(opts.incremental),
+      force: opts.force === undefined ? forceBuild : Boolean(opts.force),
+      aiMaxModules: aiMaxModules !== '' ? Number(aiMaxModules) : undefined,
+      instructions: instructions || undefined,
+      provider: aiProvider.trim() || undefined,
+      model: aiModel.trim() || undefined,
+    });
+  };
+
+  const openProject = async (targetRoot) => {
     const nr = cleanPathInput(targetRoot);
     if (!nr) return { ok: false, error: '请输入项目目录' };
-    let st;
-    try { st = await rpc('status', { root: nr }); } catch (e) { return { ok: false, error: e.message || String(e) }; }
-    const finalRoot = st?.root || nr;
-    if (st?.hasWiki && typeof window !== 'undefined' && !window.confirm(`目录「${finalRoot}」已有知识库。继续将重新生成知识库（保留手动修改过的页面），是否继续？`)) return { ok: false, cancelled: true };
-    if (dirtyDraftRef.current && typeof window !== 'undefined' && !window.confirm('当前知识库页面有未保存的修改，切换项目后将丢失。确定继续吗？')) return { ok: false, cancelled: true };
-    if (isRunning && pathNorm(activeRootRef.current).toLowerCase() !== pathNorm(finalRoot).toLowerCase() && typeof window !== 'undefined' && !window.confirm('当前项目正在生成知识库，切换后生成仍会在后台继续。确定继续吗？')) return { ok: false, cancelled: true };
-    const sw = await switchRoot(finalRoot, { skipDraftCheck: true });
+    const sw = await switchRoot(nr);
     if (!sw.ok) return sw;
+    if (sw.data?.hasWiki) return { ok: true, root: sw.root, generating: false };
+    if (sw.data?.job?.status === 'running') return { ok: true, root: sw.root, generating: true };
     try {
-      await rpc('build', {
-        root: finalRoot, mode: buildMode || mode, language: lang, incremental: false, force: false,
-        aiMaxModules: aiMaxModules !== '' ? Number(aiMaxModules) : undefined,
-        instructions: instructions || undefined,
-        provider: aiProvider.trim() || undefined,
-        model: aiModel.trim() || undefined,
-      });
-      await refreshOpen(finalRoot, false);
-      return { ok: true, root: finalRoot };
+      await startBuild(sw.root, { incremental: false, force: false });
+      await refreshOpen(sw.root, false);
+      return { ok: true, root: sw.root, generating: true };
     } catch (e) {
-      return { ok: false, error: '启动生成失败：' + (e.message || e) };
+      return { ok: false, error: '启动 AI 生成失败：' + (e.message || e) };
     }
   };
 
@@ -2008,7 +2011,7 @@ function MainPanel({ rpc }) {
     const dst = cleanPathInput(target) || rootDisplay;
     if (!src) return { ok: false, error: '请输入来源路径' };
     if (!dst) return { ok: false, error: '请输入目标项目目录' };
-    if (dirtyDraftRef.current && typeof window !== 'undefined' && !window.confirm('当前知识库页面有未保存的修改，切换项目后将丢失。确定继续吗？')) return { ok: false, cancelled: true };
+    if (dirtyDraftRef.current && typeof window !== 'undefined' && !window.confirm('当前知识库页面有未保存的修改，打开其他项目后将丢失。确定继续吗？')) return { ok: false, cancelled: true };
     try {
       let res = await rpc('importKnowledge', { source: src, target: dst, overwrite: Boolean(overwrite) });
       if (res && res.needsOverwrite) {
@@ -2157,7 +2160,7 @@ function MainPanel({ rpc }) {
             setChanges(ch);
             setPageNonce((n) => n + 1); // refresh article content (editing draft preserved)
           }
-          if (st.job?.summary?.ai?.error) showToast(st.job.error || 'AI 深度撰写部分未完成，静态 Wiki 已生成');
+          if (st.job?.summary?.ai?.error) showToast(st.job.error || 'AI 撰写未完全完成，已保留已生成内容');
           else if (st.job?.status === 'done') showToast('Kordvane 知识库生成完成');
         }
       } catch { /* transient RPC failure, keep polling */ }
@@ -2292,17 +2295,7 @@ function MainPanel({ rpc }) {
     setBuildMenuOpen(false);
     const r = root || data?.root;
     try {
-      await rpc('build', {
-        root: r,
-        mode: opts.mode || mode,
-        language: opts.language || lang,
-        incremental: Boolean(opts.incremental),
-        force: Boolean(opts.force || forceBuild),
-        aiMaxModules: aiMaxModules !== '' ? Number(aiMaxModules) : undefined,
-        instructions: instructions || undefined,
-        provider: aiProvider.trim() || undefined,
-        model: aiModel.trim() || undefined,
-      });
+      await startBuild(r, opts);
       await refreshOpen(r, false);
       setBuildMenuOpen(false);
     } catch (e) {
@@ -2590,44 +2583,29 @@ function MainPanel({ rpc }) {
       h('div', { style: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
         h('button', {
           className: 'pa-btn',
-          title: rootDisplay ? `${rootDisplay}（点击切换项目、新建或导入知识库）` : '选择项目与知识库',
-          onClick: () => openHub('switch'),
-          style: { maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis', display: 'inline-block' },
-        }, `${rootDisplay ? shortRootLabel(rootDisplay) : '选择项目'} ▾`),
+          title: rootDisplay ? `当前项目：${rootDisplay}（点击打开其他项目）` : '打开项目',
+          onClick: () => openHub('open'),
+        }, '打开项目'),
 
-        h('select', { className: 'pa-select', value: lang, onChange: (e) => { setLang(e.target.value); lsSet(LS_LANG_KEY, e.target.value); }, title: 'Wiki 输出语言' },
-          h('option', { value: 'zh' }, '简体中文'),
-          h('option', { value: 'en' }, 'English')
-        ),
-        h('select', { className: 'pa-select', value: mode, onChange: (e) => { setMode(e.target.value); lsSet(LS_MODE_KEY, e.target.value); }, title: '静态分析零 Token 秒级完成；AI 深度撰写将调用你已配置的模型补充深度架构与模块洞察' },
-          h('option', { value: 'static' }, '静态极速模式'),
-          h('option', { value: 'ai' }, 'AI 深度模式')
-        ),
-        h('button', { className: 'pa-btn', onClick: () => setBuildMenuOpen((v) => !v), title: '高级生成选项与模型参数设置' }, '高级选项'),
-
-        !data?.hasWiki
-          ? h('button', { className: 'pa-btn pa-btn-primary', disabled: isRunning, onClick: () => doBuild({ incremental: false, force: false }) }, '生成知识库')
-          : h('div', { style: { display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' } },
+        data?.hasWiki
+          ? h('div', { style: { display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' } },
               chCount > 0 ? h('span', { className: 'pa-badge pa-badge-warn', title: `新增 ${changes.addedCount}，修改 ${changes.modifiedCount}，删除 ${changes.removedCount}` }, `+${changes.addedCount} ~${changes.modifiedCount} -${changes.removedCount}`) : null,
-              mode === 'ai'
-                ? h('button', { className: 'pa-btn pa-btn-primary', disabled: isRunning, onClick: () => doBuild({ mode: 'ai', incremental: true }), title: '只为变更模块及尚未 AI 深化的页面生成深度解析，节省 Token' }, chCount > 0 ? 'AI 增量深化' : 'AI 深度补强')
-                : h('button', { className: 'pa-btn pa-btn-primary', disabled: isRunning, onClick: () => doBuild({ mode: 'static', incremental: true }), title: '零 Token 静态增量更新，手动修改的页面不受影响' }, chCount > 0 ? '增量更新' : '增量同步'),
-              h('button', {
-                className: 'pa-btn', disabled: isRunning,
-                onClick: () => {
-                  if (mode === 'ai' && typeof window !== 'undefined' && !window.confirm('AI 全量重建会调用模型重新生成全部模块的深度解析（消耗 Token），确定继续？')) return;
-                  doBuild({ incremental: false, force: false });
-                },
-                title: mode === 'ai' ? '全量重新扫描并用 AI 深度生成（消耗 Token）' : '重新扫描并生成全部文档（零 Token，仍保护手动修改页面）',
-              }, mode === 'ai' ? 'AI 全量重建' : '全量重建')
-            )
+              h('button', { className: 'pa-btn pa-btn-primary', disabled: isRunning, onClick: () => doBuild({ incremental: true }), title: '只为变更模块及尚未深化的页面生成 AI 深度解析，节省 Token' }, chCount > 0 ? 'AI 增量更新' : 'AI 深度补强')
+            ) : null,
+
+        h('button', { className: 'pa-btn', onClick: () => setBuildMenuOpen((v) => !v), title: '高级生成选项与模型参数设置' }, '高级选项')
       )
     ),
 
     // Advanced options popover bar
     buildMenuOpen ? h('div', { style: { padding: '12px 16px', background: 'var(--dsw-alias-bg-layer-1)', borderBottom: '1px solid var(--dsw-alias-border-l1)', display: 'flex', flexDirection: 'column', gap: 10, flexShrink: 0 } },
       h('div', { style: { display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 } },
-        h('span', { style: { fontWeight: 600 } }, 'AI 深度撰写设置：'),
+        h('span', { style: { fontWeight: 600 } }, 'AI 生成设置：'),
+        h('label', { style: { display: 'flex', alignItems: 'center', gap: 6 } }, '输出语言',
+          h('select', { className: 'pa-select', value: lang, onChange: (e) => { setLang(e.target.value); lsSet(LS_LANG_KEY, e.target.value); }, title: 'Wiki 输出语言' },
+            h('option', { value: 'zh' }, '简体中文'),
+            h('option', { value: 'en' }, 'English')
+          )),
         h('label', { style: { display: 'flex', alignItems: 'center', gap: 6 } }, '最多深化模块数',
           h('input', { className: 'pa-input', style: { width: 70 }, placeholder: '默认30', value: aiMaxModules, onChange: (e) => setAiMaxModules(e.target.value.replace(/\D/g, '')) })),
         h('label', { style: { display: 'flex', alignItems: 'center', gap: 6 } }, 'Provider(可空)',
@@ -2639,11 +2617,18 @@ function MainPanel({ rpc }) {
       ),
       h('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
         h('input', { className: 'pa-input', style: { flex: 1 }, placeholder: '给 AI 的引导语（例如：重点解释支付与风控模块；术语保持英文；团队规范偏向函数式）', value: instructions, onChange: (e) => setInstructions(e.target.value) }),
-        h('button', { className: 'pa-btn', onClick: doCheckChanges }, '立即检测代码变更'),
-        h('button', { className: 'pa-btn pa-btn-primary', disabled: isRunning, onClick: () => doBuild({ mode: 'ai', incremental: true }) }, '用 AI 深度补强/续写')
+        data?.hasWiki ? h('button', { className: 'pa-btn', onClick: doCheckChanges }, '立即检测代码变更') : null,
+        data?.hasWiki ? h('button', {
+          className: 'pa-btn', disabled: isRunning,
+          title: '全量重新扫描并用 AI 深度生成（消耗 Token）',
+          onClick: () => {
+            if (typeof window !== 'undefined' && !window.confirm('AI 全量重建会调用模型重新生成全部模块的深度解析（消耗 Token），确定继续？')) return;
+            doBuild({ incremental: false, force: false });
+          },
+        }, 'AI 全量重建') : null
       ),
       h('div', { style: { fontSize: 11.5, color: 'var(--dsw-alias-label-secondary)' } },
-        `说明：静态模式零 Token 消耗，几秒内完成；AI 模式会先秒级生成完整结构化 Wiki，再在后台并发撰写深度内容。默认复用 DSH 当前模型（${data?.llmModel || '未检测到，可手动填写'}），无需额外付费订阅。你也可以直接修改仓库内 ${data?.outputDir || '.kordvane'}/kordvane.yaml 引导生成。`)
+        `说明：所有生成均由 AI 完成：先生成结构化 Wiki 骨架，再由所选模型补充模块与架构文档。默认复用 DSH 当前模型（${data?.llmModel || '未检测到，可手动填写'}），无需额外付费订阅。你也可以直接修改仓库内 ${data?.outputDir || '.kordvane'}/kordvane.yaml 引导生成。`)
     ) : null,
 
     // Progress banner
@@ -2683,27 +2668,39 @@ function MainPanel({ rpc }) {
     loadErr ? h('div', { className: 'pa-empty' },
       h('div', { style: { color: 'var(--dsw-alias-state-error-primary)', maxWidth: 640, lineHeight: 1.7 } }, '连接失败：', loadErr),
       h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 14 } },
-        h('button', { className: 'pa-btn pa-btn-primary', onClick: () => openHub('switch') }, '切换项目 / 导入知识库'),
+        h('button', { className: 'pa-btn pa-btn-primary', onClick: () => openHub('open') }, '打开项目'),
         h('button', { className: 'pa-btn', onClick: () => { try { window.location.reload(); } catch { /* ignore */ } } }, '刷新页面')
       )
     ) :
-    !data?.hasWiki ? h('div', { className: 'pa-empty' },
-      h('img', { src: KORDVANE_ICON_URI, width: 54, height: 54, alt: '', draggable: false, style: { display: 'block', marginBottom: 12, borderRadius: 12 } }),
-      h('h2', { style: { margin: '0 0 10px', color: 'var(--dsw-alias-label-primary)', fontSize: 20 } }, '为当前项目构建 Kordvane 知识库'),
-      h('p', { style: { maxWidth: 580, lineHeight: 1.8, margin: '0 0 18px', whiteSpace: 'pre-line' } },
-        `目标目录：${rootDisplay || '（点击右上角切换目录）'}\n自动生成项目架构、模块深挖、API 手册、数据模型、核心业务流程时序图、代码规约与技术栈知识卡片，并保存在仓库内 .kordvane/ 目录供团队共享，同时让 AI 编码智能体通过 kordvane 工具随时调用。`
-      ),
-      h('div', { style: { display: 'flex', gap: 10 } },
-        h('button', { className: 'pa-btn pa-btn-primary', style: { padding: '8px 20px', fontSize: 14 }, disabled: isRunning, onClick: () => doBuild({ mode: 'static', incremental: false }) }, '秒级静态生成（推荐先试）'),
-        h('button', { className: 'pa-btn', style: { padding: '8px 16px' }, disabled: isRunning, onClick: () => doBuild({ mode: 'ai', incremental: false }) }, 'AI 深度生成知识库')
-      ),
-      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 12 } },
-        h('button', { className: 'pa-btn', onClick: () => openHub('switch') }, '打开其他项目'),
-        h('button', { className: 'pa-btn', onClick: () => openHub('create') }, '新建到其他目录'),
-        h('button', { className: 'pa-btn', onClick: () => openHub('import') }, '导入已有知识库')
-      ),
-      h('p', { style: { marginTop: 18, fontSize: 12, maxWidth: 560, lineHeight: 1.7 } },
-        '小提示：静态模式不消耗任何 Token、几秒内出结果；想要更深入的业务洞察与流程图时，再切换顶部「AI 深度模式」增量补强即可（只处理变更或尚未深化的模块）。'
+    !data?.hasWiki ? h('div', { className: 'pa-welcome-wrap' },
+      h('section', { className: 'pa-welcome' },
+        h('div', { className: 'pa-welcome-icon' },
+          h('img', { src: KORDVANE_ICON_URI, width: 48, height: 48, alt: '', draggable: false })
+        ),
+        h('div', { className: 'pa-welcome-kicker' }, 'Kordvane · 项目知识库'),
+        h('h2', null, '把当前项目变成可检索的知识地图'),
+        h('p', { className: 'pa-welcome-lead' },
+          '自动梳理架构、业务模块、API、数据模型与核心流程，生成保存在 .kordvane/ 的 Markdown 文档，供团队查阅，也可被 AI 编码助手直接引用。'
+        ),
+        h('div', { className: 'pa-welcome-path', title: rootDisplay || undefined },
+          h('span', { className: 'pa-welcome-path-label' }, '当前项目'),
+          h('code', { className: 'pa-welcome-path-value' }, rootDisplay || '尚未选择项目')
+        ),
+        h('div', { className: 'pa-welcome-points' },
+          ['架构与模块关系', 'API 与数据模型', '业务流程', 'AI 上下文'].map((t) => h('span', { key: t, className: 'pa-welcome-point' }, t))
+        ),
+        h('div', { className: 'pa-welcome-actions' },
+          h('button', {
+            className: 'pa-btn pa-btn-primary pa-btn-lg', disabled: isRunning,
+            onClick: () => doBuild({ incremental: false, force: false }),
+          }, isRunning ? '正在生成知识库…' : 'AI 生成知识库')
+        ),
+        h('div', { className: 'pa-welcome-links' },
+          h('button', { className: 'pa-link', onClick: () => openHub('open') }, '打开项目')
+        ),
+        h('p', { className: 'pa-welcome-hint' },
+          '结果保存在 ', h('code', { className: 'pa-code-inline' }, '.kordvane/'), '，可随仓库提交。打开已有知识库的项目会直接进入阅读；没有知识库的项目会在打开后自动开始 AI 生成。'
+        )
       )
     ) :
     searching ? h(SearchResultsView, {
@@ -2719,10 +2716,9 @@ function MainPanel({ rpc }) {
       suggestedRoots: data?.suggestedRoots || [],
       recentRoots,
       initialTab: hubTab,
-      defaultMode: mode,
       onClose: () => setHubOpen(false),
-      onOpenRoot: async (r) => { const res = await switchRoot(r); if (res.ok) { setHubOpen(false); showToast(`已切换项目：${shortRootLabel(res.root)}`); } return res; },
-      onCreate: async (opts) => { const res = await createKnowledgeBase(opts); if (res.ok) { setHubOpen(false); showToast('已开始生成知识库'); } return res; },
+      onOpenRoot: async (r) => { const res = await openProject(r); if (res.ok) { setHubOpen(false); showToast(res.generating ? '已开始 AI 生成知识库' : '已打开项目'); } return res; },
+      onForgetRoot: forgetRoot,
       onImport: async (opts) => { const res = await importKnowledgeBase(opts); if (res.ok) { setHubOpen(false); showToast(res.message || '导入完成'); } return res; },
     }) : null,
     modalTarget ? h(CodeViewerModal, { target: modalTarget, root: root || data?.root, rpcCall: rpc, onClose: () => setModalTarget(null) }) : null,
