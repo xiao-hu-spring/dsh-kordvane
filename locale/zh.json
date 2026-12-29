@@ -1,11 +1,11 @@
 {
   "meta": {
-    "title": "Kordvane",
-    "description": "Kordvane 为 DSH 构建可检索的项目深度知识库：按语义层级组织架构、业务、API、数据模型与流程文档，自动解析注解、接口、服务调用、实体、调用链与前后端映射，生成差异化 Mermaid 图表与来源，支持类名/字段/正文/源码全文搜索与高亮、AI 深度撰写、增量同步、知识卡片、代码导航地图以及面向编码 AI 的精简上下文工具。",
+    "title": "项目知识指北",
+    "description": "项目知识指北为 DSH 构建可检索的项目深度知识库：按语义层级组织架构、业务、API、数据模型与流程文档，自动解析注解、接口、服务调用、实体、调用链与前后端映射，生成差异化 Mermaid 图表与来源，支持类名/字段/正文/源码全文搜索与高亮、AI 深度撰写、增量同步、知识卡片、代码导航地图以及面向编码 AI 的精简上下文工具。",
     "detail": "docs/DETAIL.md"
   },
   "kordvane": {
-    "panelLabel": "Kordvane",
-    "panelTitle": "Kordvane · 项目知识库"
+    "panelLabel": "项目知识指北",
+    "panelTitle": "项目知识指北"
   }
 }

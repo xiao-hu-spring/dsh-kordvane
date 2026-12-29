@@ -1,4 +1,4 @@
-# @local/kordvane (Kordvane v0.5.4)
+# 项目知识指北（`dsh-kordvane` v0.5.13）
 
 Kordvane 是一个面向 DeepSeek Harness 的本地项目知识库插件，名字取自 cord（连接线索）与 vane（风向标/指针）：为复杂代码库建立结构清晰、可检索、可交给 AI 使用的知识地图。核心能力包括：**语义化层级知识树**（章节 → 功能子页 → 子机制，递归可折叠侧边栏）、结构化领域级项目知识库、Java/TS/Vue 深度代码解析（注解、REST 接口、Service 调用、JPA 实体、枚举、真实调用链、前后端跨端映射）、每页 Mermaid 图与可点击「图表来源」、多阶段「规划 → 检索 → 撰写 → 校验」AI 深度管线、知识卡片；**全文搜索（类名/字段/接口/页面正文/源码逐行）与高亮**；**人类阅读（`wiki/`）与 AI 调用（`ai/` 精简知识包 + 预算受控 `context`）分层**；**Git 推送/拉取钩子自动触发增量更新**、**AI 内容与规划缓存复用 + Token 用量统计**、**质量检测报告**、**业务用语 → 代码标识符映射**。
 
@@ -40,9 +40,19 @@ node tests/git-poll-test.mjs           # Git 钩子触发增量更新
 node tests/benchmark.mjs               # 真实项目耗时基准
 ```
 
-## 安装与重载
+## 安装与更新
 
-通过 DSH 插件管理器安装本地目录 `kordvane/`（或 Plugins → Add plugin）。修改 `index.js` / `lib/*.js` 后对 entry `include:kordvane` 执行 `plugin_manager set_plugin enabled:true` 重新组合生效；修改 `src-client/` 后先 `node scripts/build-client.mjs`，客户端通过 HMR 热更新（必要时刷新页面）。
+本插件已发布为 npm 包 [`dsh-kordvane`](https://www.npmjs.com/package/dsh-kordvane)，版本 `0.5.13`。在 DSH 中让 Agent 安装该包，或通过插件管理器安装：
+
+```text
+plugin_manager({ "action": "install_bundle", "target": "dsh-kordvane@0.5.13" })
+```
+
+安装后侧栏会出现「项目知识指北」入口。升级 npm 版本后，对 `dsh-kordvane` 执行更新并重载即可。
+
+### 本地开发与热重载
+
+在插件目录执行 `node scripts/build-client.mjs` 重新构建客户端；修改 `index.js` / `lib/*.js` 后在开发 profile 中重载插件并刷新页面即可验证。
 
 ## 详细用法
 

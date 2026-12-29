@@ -1,11 +1,11 @@
 {
   "meta": {
-    "title": "Kordvane",
-    "description": "Kordvane builds a deep, searchable knowledge base for your repository in DSH: semantic architecture, module, API, data model and workflow docs, per-page diagrams, full-text search across fields, pages and source code, knowledge cards, an interactive navigation map, and compact budget-bounded AI context tools.",
+    "title": "项目知识指北",
+    "description": "项目知识指北 (Project Knowledge Compass) builds a deep, searchable knowledge base for your repository in DSH: semantic architecture, module, API, data model and workflow docs, per-page diagrams, full-text search across fields, pages and source code, knowledge cards, an interactive navigation map, and compact budget-bounded AI context tools.",
     "detail": "docs/DETAIL.md"
   },
   "kordvane": {
-    "panelLabel": "Kordvane",
-    "panelTitle": "Kordvane · Project Knowledge"
+    "panelLabel": "项目知识指北",
+    "panelTitle": "项目知识指北"
   }
 }

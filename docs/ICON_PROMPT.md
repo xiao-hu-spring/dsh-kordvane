@@ -1,4 +1,6 @@
-# Kordvane 徽章 / 插件图标生图 Prompt
+# 项目知识指北 图标说明与历史生图 Prompt
+
+> **当前图标（v0.5.11）**：已改为简化黑白罗盘线框 `icon.svg`（36×36）：黑色圆环外圈、向上实心黑色北针、向下空心南针与黑色中心点，白色表盘衬底；侧栏与面板内嵌图标使用同一几何并随 DSH 主题文字色反转。下方蓝白 Prompt 仅作为历史方案存档。
 
 ## 设计方向
 
@@ -59,10 +61,10 @@ A single original compact symbol for a developer knowledge tool called "Kordvane
 
 ## 导出与接入插件
 
-当前插件已接入用户提供的蓝白徽章：`icon.png`（512×512，透明圆角，约 180 KiB，低于 256 KiB 上限）；`package.json` 的 `exports["./icon"]` 与 `files` 已指向 `icon.png`，面板顶部、空状态与侧边栏图标使用同一标志的内嵌 128px PNG。后续如要替换：
+当前插件使用 `icon.svg`（36×36，黑白罗盘线框，小于 256 KiB 上限）；`package.json` 的 `icon`、`exports["./icon"]` 与 `files` 均已指向 `icon.svg`，面板顶部、空状态与侧边栏图标使用同一几何的内嵌 SVG。后续如要替换：
 
 1. 选定方案后导出 1024×1024 原图；插件市场行内图标建议再缩放导出 512×512 或 256×256 的 PNG/WebP，并压缩到 256 KiB 以内（透明底版本优先考虑用矢量工具描成 SVG）。
-2. 把最终文件放到插件目录 `D:\project\kordvane\` 下，覆盖 `icon.png`（或换成新文件名）。
-3. 如果改了文件名，需要同步修改 `package.json` 的 `icon`、`exports["./icon"]` 与 `files`（当前均指向 `icon.png`）；然后通知我或自行热重载：
+2. 把最终文件放到插件目录 `D:\project\kordvane\` 下，覆盖 `icon.svg`（或换成新文件名）。
+3. 如果改了文件名，需要同步修改 `package.json` 的 `icon`、`exports["./icon"]` 与 `files`（当前均指向 `icon.svg`）；然后通知我或自行热重载：
    - `plugin_manager set_plugin({ target: "include:kordvane", enabled: true })`
 4. 记得同时检查浅色/深色主题、实际列表行尺寸（24–36 px）与放大后的边缘质量。旧占位图 `icon.svg` 已移除。

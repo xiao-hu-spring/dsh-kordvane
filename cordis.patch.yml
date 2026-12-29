@@ -1,6 +1,6 @@
 - insert:
     - id: kordvane
-      name: '@local/kordvane'
+      name: 'dsh-kordvane'
       config:
         outputDir: .kordvane
         defaultLanguage: zh

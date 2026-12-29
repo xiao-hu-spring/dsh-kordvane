@@ -336,6 +336,9 @@ function MainPanel({ rpc }) {
   const [saving, setSaving] = useState(false);
 
   const [pageFilter, setPageFilter] = useState('');
+  const [sideSearch, setSideSearch] = useState(null);
+  const [sideSearchLoading, setSideSearchLoading] = useState(false);
+  const [sideSearchErr, setSideSearchErr] = useState('');
   const [collapsed, setCollapsed] = useState({});
   const [modalTarget, setModalTarget] = useState(null);
   const [activeTocId, setActiveTocId] = useState('');
@@ -344,16 +347,42 @@ function MainPanel({ rpc }) {
   const lastAutoExpandRef = useRef('');
   const articleScrollRef = useRef(null);
   const searchInputRef = useRef(null);
+  const buildMenuRef = useRef(null);
 
   const [searchQ, setSearchQ] = useState('');
   const [searchRes, setSearchRes] = useState(null);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchErr, setSearchErr] = useState('');
   const [searchIndex, setSearchIndex] = useState(0);
+  const [searchView, setSearchView] = useState(false);
+  const [findState, setFindState] = useState({ open: false, query: '', line: null, nonce: 0 });
+  const [findInfo, setFindInfo] = useState({ total: 0, index: 0 });
+  const docRef = useRef(null);
+  const findInputRef = useRef(null);
+  const findRangesRef = useRef([]);
   const searchItems = useMemo(() => flattenSearchResults(searchRes, searchQ), [searchRes, searchQ]);
   useEffect(() => { setSearchIndex(0); }, [searchRes]);
   const clearSearch = useCallback(() => {
-    setSearchQ(''); setSearchRes(null); setSearchLoading(false); setSearchErr(''); setSearchIndex(0);
+    setSearchQ(''); setSearchRes(null); setSearchLoading(false); setSearchErr(''); setSearchIndex(0); setSearchView(false);
+  }, []);
+  const closeFind = useCallback(() => {
+    clearFindHighlights();
+    findRangesRef.current = [];
+    setFindInfo({ total: 0, index: 0 });
+    setFindState((s) => ({ open: false, query: '', line: null, nonce: s.nonce + 1 }));
+  }, []);
+  const startPageFind = useCallback((query, line = null) => {
+    const q = String(query || '').trim();
+    if (!q) return;
+    setFindState((s) => ({ open: true, query: q, line: line == null ? null : Number(line), nonce: s.nonce + 1 }));
+  }, []);
+  const openSideQueryInFullSearch = useCallback((q) => {
+    const query = String(q || '').trim();
+    if (!query) return;
+    setPageFilter('');
+    setSearchQ(query);
+    setSearchIndex(0);
+    setSearchView(true);
   }, []);
   const rememberRoot = useCallback((r) => {
     const nr = String(r || '').trim();
@@ -376,8 +405,6 @@ function MainPanel({ rpc }) {
   const [buildMenuOpen, setBuildMenuOpen] = useState(false);
   const [aiMaxModules, setAiMaxModules] = useState('');
   const [instructions, setInstructions] = useState('');
-  const [aiProvider, setAiProvider] = useState('');
-  const [aiModel, setAiModel] = useState('');
   const [forceBuild, setForceBuild] = useState(false);
   const [toast, setToast] = useState('');
   const [qualityReport, setQualityReport] = useState(null);
@@ -480,7 +507,7 @@ function MainPanel({ rpc }) {
       setPageHistory(res.hasWiki && nextPages.length ? { list: [initialId], index: 0 } : { list: [], index: -1 });
       setPageId(initialId);
       setActiveTocId('');
-      clearSearch(); setTab('wiki'); setCollapsed({}); setPageFilter('');
+      clearSearch(); closeFind(); setTab('wiki'); setCollapsed({}); setPageFilter('');
       setLoading(false);
       if (res.hasWiki) rpc('changes', { root: finalRoot }).then((c) => { if (activeRootRef.current.toLowerCase() === pathNorm(finalRoot).toLowerCase()) setChanges(c); }).catch(() => {});
       return { ok: true, root: finalRoot, data: res };
@@ -500,8 +527,6 @@ function MainPanel({ rpc }) {
       forceAi: Boolean(opts.forceAi),
       aiMaxModules: aiMaxModules !== '' ? Number(aiMaxModules) : undefined,
       instructions: instructions || undefined,
-      provider: aiProvider.trim() || undefined,
-      model: aiModel.trim() || undefined,
     });
   };
 
@@ -545,7 +570,7 @@ function MainPanel({ rpc }) {
 
   // Keep current page valid for loaded wiki
   const pages = data?.meta?.pages || [];
-  const searching = Boolean(searchQ.trim()) && Boolean(data?.hasWiki);
+  const searching = Boolean(searchView) && Boolean(searchQ.trim()) && Boolean(data?.hasWiki);
   useEffect(() => {
     if (!pages.length) return;
     if (!pages.some((p) => p.id === pageId)) {
@@ -678,7 +703,7 @@ function MainPanel({ rpc }) {
           if (st.job?.summary?.ai?.error) showToast(st.job.error || 'AI 撰写未完全完成，已保留已生成内容');
           else if (st.job?.status === 'done') {
             const ai = st.job.summary?.ai;
-            showToast(`Kordvane 知识库生成完成${ai?.cached ? `（复用 ${ai.cached} 页 AI 缓存）` : ''}`);
+    showToast(`项目知识指北：知识库生成完成${ai?.cached ? `（复用 ${ai.cached} 页 AI 缓存）` : ''}`);
           }
         }
       } catch { /* transient RPC failure, keep polling */ }
@@ -701,6 +726,76 @@ function MainPanel({ rpc }) {
     }, 220);
     return () => { alive = false; clearTimeout(t); };
   }, [searchQ, root, data?.root, data?.hasWiki, rpc]);
+
+  // Sidebar directory filter: title filtering is local, body text is searched server-side.
+  useEffect(() => {
+    const q = pageFilter.trim();
+    if (!q || !data?.hasWiki) { setSideSearch(null); setSideSearchLoading(false); setSideSearchErr(''); return; }
+    let alive = true;
+    setSideSearch(null); setSideSearchLoading(true); setSideSearchErr('');
+    const t = setTimeout(() => {
+      rpc('search', { root: root || data.root, query: q, limit: 20 })
+        .then((r) => { if (alive) { setSideSearch(r); setSideSearchLoading(false); } })
+        .catch((e) => { if (alive) { setSideSearch(null); setSideSearchErr((e && e.message) || String(e)); setSideSearchLoading(false); } });
+    }, 220);
+    return () => { alive = false; clearTimeout(t); };
+  }, [pageFilter, root, data?.root, data?.hasWiki, rpc]);
+
+  useEffect(() => {
+    if (!buildMenuOpen || typeof document === 'undefined') return undefined;
+    const onDown = (e) => {
+      const wrap = buildMenuRef.current;
+      if (wrap && !wrap.contains(e.target)) setBuildMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [buildMenuOpen]);
+
+  useEffect(() => () => { clearFindHighlights(); }, []);
+
+  // In-page find: scan rendered page text (fully expanded while finding), highlight all matches and scroll to current.
+  useEffect(() => {
+    const q = findState.query.trim();
+    const active = findState.open && Boolean(q) && Boolean(page) && page.id === pageId && !pageLoading && !editing && tab === 'wiki' && !searching;
+    if (!active) {
+      clearFindHighlights();
+      findRangesRef.current = [];
+      setFindInfo({ total: 0, index: 0 });
+      return undefined;
+    }
+    let cancelled = false;
+    const raf = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (cancelled) return;
+        const rootEl = docRef.current;
+        if (!rootEl) return;
+        const ranges = findTextRanges(rootEl, q);
+        findRangesRef.current = ranges;
+        let idx = 0;
+        if (ranges.length && findState.line != null) idx = findOccurrenceBeforeLine(page.markdown || '', q, findState.line);
+        idx = ranges.length ? Math.max(0, Math.min(ranges.length - 1, idx)) : 0;
+        applyFindHighlights(ranges, ranges.length ? idx : -1, 'pa-find');
+        setFindInfo({ total: ranges.length, index: ranges.length ? idx : 0 });
+        if (ranges.length) scrollToFindRange(ranges[idx]);
+      });
+    });
+    return () => { cancelled = true; cancelAnimationFrame(raf); };
+  }, [findState.open, findState.query, findState.line, findState.nonce, pageId, page?.id, page?.markdown, pageLoading, editing, tab, searching]);
+
+  const goFind = (delta) => {
+    const ranges = findRangesRef.current || [];
+    if (!ranges.length) return;
+    const total = ranges.length;
+    const cur = findInfo.index >= 0 && findInfo.index < total ? findInfo.index : 0;
+    const ni = (cur + delta + total) % total;
+    setFindInfo({ total, index: ni });
+    applyFindHighlights(ranges, ni, 'pa-find');
+    scrollToFindRange(ranges[ni]);
+  };
+
+  const updateFindQuery = (value) => {
+    setFindState((s) => ({ open: true, query: value, line: null, nonce: s.nonce + 1 }));
+  };
 
   const openFile = useCallback((file, line, endLine, query) => {
     setModalTarget({ file, line: line || 1, endLine: endLine || null, query: query || null });
@@ -738,26 +833,44 @@ function MainPanel({ rpc }) {
     historyNavRef.current = true;
     setEditing(false);
     setTab('wiki');
-    clearSearch();
+    setSearchView(false);
     setPageHistory({ list: h.list, index: ni });
     setPageId(target);
-  }, [pageHistory, pages, clearSearch]);
+  }, [pageHistory, pages]);
 
   // Global shortcuts: Ctrl/⌘+K or / focuses search; Alt+←/→ navigates page history.
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const onKey = (e) => {
       if (hubOpen || modalTarget) return;
+      if (e.key === 'Escape' && buildMenuOpen) { e.preventDefault(); setBuildMenuOpen(false); return; }
       const t = e.target;
       const typing = Boolean(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable));
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) {
         if (!data?.hasWiki) return;
         e.preventDefault();
+        if (searchQ.trim()) setSearchView(true);
         if (searchInputRef.current) { searchInputRef.current.focus(); searchInputRef.current.select(); }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'f' || e.key === 'F')) {
+        if (!data?.hasWiki || tab !== 'wiki' || searching || editing) return;
+        e.preventDefault();
+        let prefill = '';
+        try {
+          const sel = window.getSelection();
+          prefill = (sel && sel.toString().trim()) || '';
+          if (prefill.length > 80) prefill = '';
+          if (prefill && docRef.current && sel.anchorNode && !docRef.current.contains(sel.anchorNode)) prefill = '';
+        } catch { /* ignore */ }
+        const q = prefill || findState.query || '';
+        setFindState((s) => ({ open: true, query: q, line: null, nonce: s.nonce + 1 }));
+        requestAnimationFrame(() => { const el = findInputRef.current; if (el) { el.focus(); el.select(); } });
         return;
       }
       if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && data?.hasWiki) {
         e.preventDefault();
+        if (searchQ.trim()) setSearchView(true);
         if (searchInputRef.current) { searchInputRef.current.focus(); searchInputRef.current.select(); }
         return;
       }
@@ -769,7 +882,7 @@ function MainPanel({ rpc }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hubOpen, modalTarget, data?.hasWiki, goHistory]);
+  }, [hubOpen, modalTarget, buildMenuOpen, data?.hasWiki, goHistory, tab, searching, editing, findState.query, searchQ]);
 
   const openModuleWiki = useCallback((pid) => {
     selectPageSafe(pid);
@@ -777,10 +890,15 @@ function MainPanel({ rpc }) {
 
   const openSearchItem = useCallback((item) => {
     if (!item) return;
-    clearSearch();
+    setSearchView(false);
+    const q = searchQ.trim();
     const pageIds = new Set(pages.map((p) => p.id));
-    const go = (pid) => {
-      if (pid && pageIds.has(pid)) { selectPageSafe(pid); return true; }
+    const go = (pid, line = null) => {
+      if (pid && pageIds.has(pid)) {
+        if (q) startPageFind(q, line);
+        selectPageSafe(pid);
+        return true;
+      }
       return false;
     };
     const moduleForFile = (file) => {
@@ -794,7 +912,7 @@ function MainPanel({ rpc }) {
       return null;
     };
     if (item.kind === 'module') { if (go(`modules/${item.data.id}`)) return; }
-    else if (item.kind === 'page') { if (go(item.data.pageId)) return; }
+    else if (item.kind === 'page') { if (go(item.data.pageId, item.data.line || null)) return; }
     else if (item.kind === 'symbol' || item.kind === 'field' || item.kind === 'endpoint' || item.kind === 'model' || item.kind === 'code') {
       const mid = item.data.moduleId || moduleForFile(item.data.file);
       if (mid && go(`modules/${mid}`)) return;
@@ -807,7 +925,7 @@ function MainPanel({ rpc }) {
     // Never jump straight into source from search: always land on a knowledge page.
     const fallback = go('03-module-map') || go('README') || go(pages[0]?.id);
     if (!fallback) showToast('未找到对应的知识库页面');
-  }, [clearSearch, pages, data?.atlas, selectPageSafe, showToast]);
+  }, [searchQ, startPageFind, pages, data?.atlas, selectPageSafe, showToast]);
 
   const doBuild = async (opts) => {
     setBuildMenuOpen(false);
@@ -866,7 +984,8 @@ function MainPanel({ rpc }) {
 
   // Render sidebar page groups
   const renderSidebar = () => {
-    const q = pageFilter.trim().toLowerCase();
+    const rawQ = pageFilter.trim();
+    const q = rawQ.toLowerCase();
     const pageMeta = new Map(pages.map((p) => [p.id, p]));
     const navRaw = (data?.atlas && data.atlas.nav) || [];
     // Fallback for older manifests without nav: flat groups
@@ -955,21 +1074,53 @@ function MainPanel({ rpc }) {
         h('div', { className: 'pa-sidebar-filter-row' },
           h('input', {
             className: 'pa-input', style: { flex: 1, minWidth: 0 },
-            placeholder: '筛选知识库目录…', value: pageFilter, 'aria-label': '筛选知识库目录',
+            placeholder: '搜索目录标题 / 页面正文…', value: pageFilter, 'aria-label': '搜索目录标题或页面正文',
+            spellCheck: false, autoCorrect: 'off', autoCapitalize: 'off',
             onChange: (e) => setPageFilter(e.target.value),
-            onKeyDown: (e) => { if (e.key === 'Escape') { e.preventDefault(); setPageFilter(''); } },
+            onKeyDown: (e) => {
+              if (e.key === 'Escape') { e.preventDefault(); setPageFilter(''); return; }
+              if (e.key === 'Enter' && rawQ) { e.preventDefault(); openSideQueryInFullSearch(rawQ); }
+            },
           }),
           pageFilter ? h('button', {
-            type: 'button', className: 'pa-btn pa-btn-ghost pa-icon-btn', title: '清空筛选 (Esc)', 'aria-label': '清空筛选',
+            type: 'button', className: 'pa-btn pa-btn-ghost pa-icon-btn', title: '清空搜索 (Esc)', 'aria-label': '清空搜索',
             onClick: () => setPageFilter(''),
           }, '×') : null
         ),
         q ? h('div', { className: 'pa-sidebar-count' },
-          visible.length ? `匹配 ${countNavPages(visible)} / ${pages.length} 页` : '没有匹配的页面'
+          sideSearchLoading && !visible.length ? '正在检索目录与页面正文…' :
+          (visible.length || sideSearch?.pages?.length || sideSearchLoading
+            ? [`标题匹配 ${countNavPages(visible)} / ${pages.length} 页`, sideSearchLoading ? '正在检索正文…' : (sideSearch?.pages?.length ? `正文命中 ${sideSearch.pagesTotal || sideSearch.pages.length} 页` : '正文无命中')].join(' · ')
+            : '标题和正文均无匹配')
         ) : null
       ),
       h('div', { className: 'pa-sidebar-list' },
-        ...(visible.length ? visible.map((n) => renderNode(n, 0)) : [h('div', { key: 'empty', style: { padding: 14, fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, '没有匹配的页面，按 Esc 清空筛选')])
+        !q ? visible.map((n) => renderNode(n, 0)) :
+        [
+          visible.length ? h('div', { key: 'side-titles', className: 'pa-side-section' },
+            h('div', { className: 'pa-group-label' }, `目录标题（${countNavPages(visible)}）`),
+            ...visible.map((n) => renderNode(n, 0))
+          ) : null,
+          sideSearchLoading && !(sideSearch?.pages?.length) ? h('div', { key: 'side-loading', className: 'pa-side-hint' }, '正在检索页面正文…') :
+          sideSearchErr ? h('div', { key: 'side-err', className: 'pa-side-hint pa-side-hint-error' }, `正文检索失败：${sideSearchErr}`) :
+          (sideSearch?.pages?.length ? h('div', { key: 'side-content', className: 'pa-side-section' },
+            h('div', { className: 'pa-group-label' }, `页面正文命中（${sideSearch.pagesTotal || sideSearch.pages.length}）`),
+            ...sideSearch.pages.map((pg, idx) => h('button', {
+              key: `side-${pg.pageId}-${pg.line || 0}-${idx}`, type: 'button',
+              className: 'pa-side-result' + (pg.pageId === pageId ? ' pa-side-result-active' : ''),
+              title: `${pg.title || pg.pageId} · L${pg.line || 1}`,
+              onClick: () => { startPageFind(rawQ, pg.line || null); selectPageSafe(pg.pageId); },
+            },
+              h('div', { className: 'pa-side-result-top' },
+                h('span', { className: 'pa-side-result-title' }, ...highlightTextParts(pg.title || pg.pageId, rawQ)),
+                h('span', { className: 'pa-side-result-line' }, `L${pg.line || 1}`)
+              ),
+              pg.snippet ? h('div', { className: 'pa-side-result-snippet' }, ...highlightTextParts(pg.snippet, rawQ)) : null
+            ))
+          ) : null),
+          h('button', { key: 'side-all', type: 'button', className: 'pa-btn pa-side-all', onClick: () => openSideQueryInFullSearch(rawQ) }, '在全文搜索中查看全部结果（代码 / 接口 / 符号等）→'),
+          (!visible.length && !sideSearchLoading && !sideSearchErr && !(sideSearch?.pages?.length)) ? h('div', { key: 'side-empty', className: 'pa-side-hint' }, '没有匹配的页面标题或正文，按 Esc 清空搜索') : null,
+        ]
       )
     );
   };
@@ -1020,13 +1171,17 @@ function MainPanel({ rpc }) {
             )
           ),
           h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' } },
+            (searchQ.trim() && searchRes && !searching && !editing) ? h('button', {
+              className: 'pa-btn', type: 'button', title: '返回顶部全文搜索的结果列表',
+              onClick: () => { setSearchView(true); if (searchInputRef.current) searchInputRef.current.focus(); },
+            }, '返回搜索结果') : null,
             !editing ? h('button', { className: 'pa-btn', type: 'button', onClick: () => { setDraft(page.markdown); setEditing(true); } }, '编辑 Markdown') :
               h('button', { className: 'pa-btn pa-btn-primary', type: 'button', disabled: saving, title: '保存修改 (Ctrl/⌘+S)', onClick: doSavePage }, saving ? '保存中…' : '保存修改'),
             editing ? h('button', { className: 'pa-btn', type: 'button', title: '取消编辑 (Esc)', onClick: cancelEdit }, '取消') : null,
             h('button', {
               className: 'pa-btn', type: 'button', title: '复制一段提示词，粘贴到对话框让当前 AI 基于本页协助你',
               onClick: async () => {
-                const ok = await copyText(`请基于 Kordvane 项目知识库文档「${page.title}」（文件位于 ${data?.root}/${data?.outputDir || '.kordvane'}/wiki/${page.file}，也可用 kordvane 工具查询相关模块与符号）协助我：`);
+    const ok = await copyText(`请基于项目知识指北文档「${page.title}」（文件位于 ${data?.root}/${data?.outputDir || '.kordvane'}/wiki/${page.file}，也可用 kordvane 工具查询相关模块与符号）协助我：`);
                 showToast(ok ? '已复制提示词模板，粘贴到聊天框即可让当前 AI 深入讲解或修改' : '复制失败，请检查剪贴板权限');
               },
             }, '交给 AI 处理')
@@ -1053,6 +1208,12 @@ function MainPanel({ rpc }) {
                 h(MarkdownView, {
                   markdown: page.markdown, onOpenFile: openFile,
                   onOpenPage: openPageLink, currentPageId: page.id, showToast,
+                  articleRef: docRef, expandForFind: findState.open,
+                  diagramContext: {
+                    atlas: data?.atlas, root: root || data?.root || '', rpcCall: rpc,
+                    currentModuleId: (pages.find((p) => p.id === pageId)?.moduleId) || (String(pageId || '').startsWith('modules/') ? String(pageId).slice(8) : null),
+                    onOpenFile: openFile, onOpenPage: openPageLink,
+                  },
                 })
               )
         )
@@ -1069,7 +1230,12 @@ function MainPanel({ rpc }) {
             if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
           },
         }, t.text))
-      ) : null
+      ) : null,
+      findState.open && !editing ? h(FindBar, {
+        inputRef: findInputRef, query: findState.query, info: findInfo,
+        onChange: updateFindQuery, onNext: () => goFind(1), onPrev: () => goFind(-1), onClose: closeFind,
+        placeholder: '在当前页面中查找…', style: { right: toc.length >= 2 ? 226 : 22 },
+      }) : null
     );
   };
 
@@ -1099,11 +1265,70 @@ function MainPanel({ rpc }) {
   const elapsedSec = isRunning && Number.isFinite(jobStartedMs) ? Math.max(0, Math.floor((nowMs - jobStartedMs) / 1000)) : 0;
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || '');
 
+  const renderAdvancedOptions = () => h('div', { className: 'pa-options-popover', role: 'dialog', 'aria-label': 'AI 生成设置', onMouseDown: (e) => e.stopPropagation() },
+    h('div', { className: 'pa-options-title' }, 'AI 生成设置'),
+    h('label', { className: 'pa-options-field' },
+      h('span', { className: 'pa-options-label' }, '输出语言'),
+      h('select', { className: 'pa-select', value: lang, onChange: (e) => { setLang(e.target.value); lsSet(LS_LANG_KEY, e.target.value); } },
+        h('option', { value: 'zh' }, '简体中文'),
+        h('option', { value: 'en' }, 'English')
+      )
+    ),
+    h('label', { className: 'pa-options-field' },
+      h('span', { className: 'pa-options-label' }, '最多深化模块数'),
+      h('input', { className: 'pa-input', placeholder: '默认 30', value: aiMaxModules, onChange: (e) => setAiMaxModules(e.target.value.replace(/\D/g, '')) })
+    ),
+    h('label', { className: 'pa-options-check' },
+      h('input', { type: 'checkbox', checked: forceBuild, onChange: (e) => setForceBuild(e.target.checked) }),
+      '覆盖手动修改过的页面'
+    ),
+    h('div', { className: 'pa-options-field' },
+      h('span', { className: 'pa-options-label' }, '给 AI 的引导语'),
+      h('textarea', {
+        className: 'pa-textarea pa-options-textarea', rows: 3,
+        placeholder: '例如：重点解释支付与风控模块；术语保持英文；团队规范偏向函数式',
+        value: instructions, onChange: (e) => setInstructions(e.target.value),
+      })
+    ),
+    data?.hasWiki ? h('div', { className: 'pa-options-actions' },
+      h('button', { type: 'button', className: 'pa-btn', onClick: doCheckChanges }, '立即检测代码变更'),
+      h('button', {
+        type: 'button', className: 'pa-btn pa-btn-primary', disabled: isRunning,
+        title: '全量重新扫描并用 AI 深度生成（消耗 Token）',
+        onClick: () => {
+          if (typeof window !== 'undefined' && !window.confirm('AI 全量重建会调用模型重新生成全部模块的深度解析（消耗 Token），确定继续？')) return;
+          doBuild({ incremental: false, force: false, forceAi: true });
+        },
+      }, 'AI 全量重建')
+    ) : null,
+    h('div', { className: 'pa-options-note' },
+      `说明：所有生成均由 AI 完成：先生成结构化 Wiki 骨架，再由当前模型补充模块与架构文档，无需额外配置或付费订阅。你也可以直接修改仓库内 ${data?.outputDir || '.kordvane'}/kordvane.yaml 引导生成。`
+    ),
+    h('div', { className: 'pa-options-meta' },
+      h('div', null,
+        data?.gitHooks?.disabled ? 'Git 自动更新：已禁用'
+          : data?.gitHooks?.supported
+            ? (data.hasWiki
+              ? (data.gitHooks.installed ? 'Git 自动更新：已启用（推送/拉取触发 AI 增量更新）' : 'Git 自动更新：未安装')
+              : 'Git 自动更新：生成知识库后自动启用')
+            : 'Git 自动更新：当前项目不是 Git 仓库'
+      ),
+      data?.hasWiki ? h('div', { className: 'pa-options-actions', style: { justifyContent: 'flex-start' } },
+        h('button', {
+          type: 'button', className: 'pa-btn', onClick: doQualityCheck,
+          title: '检测 AI 覆盖、引用完整性、页面过短与滞后状态',
+        }, data.quality ? `质量检测 · ${data.quality.score} 分` : '运行质量检测')
+      ) : null,
+      lastAiText ? h('div', null, lastAiText) : null,
+      aiEstimateText ? h('div', null, aiEstimateText) : null
+    )
+  );
+
   return h('div', { className: 'pa-root' },
     h('div', { className: 'pa-topbar' },
       h('div', { className: 'pa-brand' },
-        h('img', { src: KORDVANE_ICON_URI, width: 22, height: 22, alt: '', draggable: false, style: { display: 'block', borderRadius: 5 } }),
-        h('span', null, 'Kordvane 项目知识库')
+        h(PanelIcon, { size: 22 }),
+        h('span', null, '项目知识指北')
       ),
       data?.hasWiki ? h('span', { className: 'pa-badge pa-badge-brand' }, data.atlas?.mode === 'ai' ? 'AI 深度百科' : '结构化百科') : null,
       data?.meta?.stats ? h('span', { className: 'pa-badge', title: `共 ${data.meta.stats.loc} 行代码` }, `${data.meta.stats.modules} 模块 · ${data.meta.stats.files} 文件`) : null,
@@ -1115,6 +1340,8 @@ function MainPanel({ rpc }) {
           'aria-label': '搜索知识库',
           disabled: !data?.hasWiki,
           value: searchQ,
+          spellCheck: false, autoCorrect: 'off', autoCapitalize: 'off',
+          onFocus: () => { if (searchQ.trim()) setSearchView(true); },
           onKeyDown: (e) => {
             if (e.key === 'Escape') { e.preventDefault(); clearSearch(); return; }
             if (!searchQ.trim()) return;
@@ -1122,7 +1349,7 @@ function MainPanel({ rpc }) {
             if (e.key === 'ArrowUp') { e.preventDefault(); setSearchIndex((i) => Math.max(0, i - 1)); return; }
             if (e.key === 'Enter') { e.preventDefault(); const item = searchItems[searchIndex] || searchItems[0]; if (item) openSearchItem(item); }
           },
-          onChange: (e) => { setSearchQ(e.target.value); setSearchIndex(0); },
+          onChange: (e) => { const v = e.target.value; setSearchQ(v); setSearchIndex(0); setSearchView(Boolean(v.trim())); },
         }),
         searchQ
           ? h('button', {
@@ -1145,59 +1372,17 @@ function MainPanel({ rpc }) {
               h('button', { className: 'pa-btn pa-btn-primary', disabled: isRunning, onClick: () => doBuild({ incremental: true }), title: '只为变更模块及尚未深化的页面生成 AI 深度解析，节省 Token' }, chCount > 0 ? 'AI 增量更新' : 'AI 深度补强')
             ) : null,
 
-        h('button', { className: 'pa-btn', onClick: () => setBuildMenuOpen((v) => !v), title: '高级生成选项与模型参数设置' }, '高级选项')
+        h('div', { className: 'pa-menu-wrap', ref: buildMenuRef },
+          h('button', {
+            type: 'button', className: 'pa-btn' + (buildMenuOpen ? ' pa-btn-active' : ''),
+            'aria-haspopup': 'true', 'aria-expanded': buildMenuOpen,
+            onClick: () => setBuildMenuOpen((v) => !v),
+            title: 'AI 生成设置（语言、深化模块数、引导语、Git 自动更新与质量检测）',
+          }, '高级选项'),
+          buildMenuOpen ? renderAdvancedOptions() : null
+        )
       )
     ),
-
-    // Advanced options popover bar
-    buildMenuOpen ? h('div', { style: { padding: '12px 16px', background: 'var(--dsw-alias-bg-layer-1)', borderBottom: '1px solid var(--dsw-alias-border-l1)', display: 'flex', flexDirection: 'column', gap: 10, flexShrink: 0 } },
-      h('div', { style: { display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 } },
-        h('span', { style: { fontWeight: 600 } }, 'AI 生成设置：'),
-        h('label', { style: { display: 'flex', alignItems: 'center', gap: 6 } }, '输出语言',
-          h('select', { className: 'pa-select', value: lang, onChange: (e) => { setLang(e.target.value); lsSet(LS_LANG_KEY, e.target.value); }, title: 'Wiki 输出语言' },
-            h('option', { value: 'zh' }, '简体中文'),
-            h('option', { value: 'en' }, 'English')
-          )),
-        h('label', { style: { display: 'flex', alignItems: 'center', gap: 6 } }, '最多深化模块数',
-          h('input', { className: 'pa-input', style: { width: 70 }, placeholder: '默认30', value: aiMaxModules, onChange: (e) => setAiMaxModules(e.target.value.replace(/\D/g, '')) })),
-        h('label', { style: { display: 'flex', alignItems: 'center', gap: 6 } }, 'Provider(可空)',
-          h('input', { className: 'pa-input', style: { width: 130 }, placeholder: '默认跟随当前模型', value: aiProvider, onChange: (e) => setAiProvider(e.target.value) })),
-        h('label', { style: { display: 'flex', alignItems: 'center', gap: 6 } }, 'Model(可空)',
-          h('input', { className: 'pa-input', style: { width: 170 }, placeholder: '默认跟随当前模型', value: aiModel, onChange: (e) => setAiModel(e.target.value) })),
-        h('label', { style: { display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' } },
-          h('input', { type: 'checkbox', checked: forceBuild, onChange: (e) => setForceBuild(e.target.checked) }), '覆盖手动修改过的页面')
-      ),
-      h('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
-        h('input', { className: 'pa-input', style: { flex: 1 }, placeholder: '给 AI 的引导语（例如：重点解释支付与风控模块；术语保持英文；团队规范偏向函数式）', value: instructions, onChange: (e) => setInstructions(e.target.value) }),
-        data?.hasWiki ? h('button', { className: 'pa-btn', onClick: doCheckChanges }, '立即检测代码变更') : null,
-        data?.hasWiki ? h('button', {
-          className: 'pa-btn', disabled: isRunning,
-          title: '全量重新扫描并用 AI 深度生成（消耗 Token）',
-          onClick: () => {
-            if (typeof window !== 'undefined' && !window.confirm('AI 全量重建会调用模型重新生成全部模块的深度解析（消耗 Token），确定继续？')) return;
-            doBuild({ incremental: false, force: false, forceAi: true });
-          },
-        }, 'AI 全量重建') : null
-      ),
-      h('div', { style: { fontSize: 11.5, color: 'var(--dsw-alias-label-secondary)' } },
-        `说明：所有生成均由 AI 完成：先生成结构化 Wiki 骨架，再由所选模型补充模块与架构文档。默认复用 DSH 当前模型（${data?.llmModel || '未检测到，可手动填写'}），无需额外付费订阅。你也可以直接修改仓库内 ${data?.outputDir || '.kordvane'}/kordvane.yaml 引导生成。`)
-      ,
-      h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 11.5, color: 'var(--dsw-alias-label-secondary)' } },
-        h('span', null,
-          data?.gitHooks?.disabled ? 'Git 自动更新：已禁用'
-            : data?.gitHooks?.supported
-              ? (data.hasWiki
-                ? (data.gitHooks.installed ? 'Git 自动更新：已启用（推送/拉取触发 AI 增量更新）' : 'Git 自动更新：未安装')
-                : 'Git 自动更新：生成知识库后自动启用')
-              : 'Git 自动更新：当前项目不是 Git 仓库'),
-        data?.hasWiki ? h('button', {
-          className: 'pa-btn', onClick: doQualityCheck,
-          title: '检测 AI 覆盖、引用完整性、页面过短与滞后状态',
-        }, data.quality ? `质量检测 · ${data.quality.score} 分` : '运行质量检测') : null,
-        lastAiText ? h('span', null, lastAiText) : null
-        , aiEstimateText ? h('span', null, aiEstimateText) : null
-      )
-    ) : null,
 
     // Progress banner
     isRunning ? h('div', { className: 'pa-progress-wrap' },
@@ -1232,7 +1417,7 @@ function MainPanel({ rpc }) {
     ) : null,
 
     // Content body
-    loading ? h('div', { className: 'pa-empty' }, '正在连接 Kordvane Host 服务…') :
+    loading ? h('div', { className: 'pa-empty' }, '正在连接项目知识指北服务…') :
     loadErr ? h('div', { className: 'pa-empty' },
       h('div', { style: { color: 'var(--dsw-alias-state-error-primary)', maxWidth: 640, lineHeight: 1.7 } }, '连接失败：', loadErr),
       h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 14 } },
@@ -1243,9 +1428,9 @@ function MainPanel({ rpc }) {
     !data?.hasWiki ? h('div', { className: 'pa-welcome-wrap' },
       h('section', { className: 'pa-welcome' },
         h('div', { className: 'pa-welcome-icon' },
-          h('img', { src: KORDVANE_ICON_URI, width: 48, height: 48, alt: '', draggable: false })
+          h(PanelIcon, { size: 48 })
         ),
-        h('div', { className: 'pa-welcome-kicker' }, 'Kordvane · 项目知识库'),
+        h('div', { className: 'pa-welcome-kicker' }, '项目知识指北'),
         h('h2', null, '把当前项目变成可检索的知识地图'),
         h('p', { className: 'pa-welcome-lead' },
           '自动梳理架构、业务模块、API、数据模型与核心流程，生成保存在 .kordvane/ 的 Markdown 文档，供团队查阅，也可被 AI 编码助手直接引用。'
@@ -1273,7 +1458,7 @@ function MainPanel({ rpc }) {
     ) :
     searching ? h(SearchResultsView, {
       query: searchQ.trim(), items: searchItems, loading: searchLoading, error: searchErr,
-      searchIndex, onSelect: openSearchItem, onHover: setSearchIndex, onBack: clearSearch,
+      searchIndex, onSelect: openSearchItem, onHover: setSearchIndex, onBack: () => setSearchView(false),
     }) :
     tab === 'wiki' ? h('div', { className: 'pa-body' }, renderSidebar(), renderArticle()) :
     tab === 'graph' ? h(GraphView, { atlas: data.atlas, root: root || data.root, rpcCall: rpc, onOpenFile: openFile, onOpenPage: openModuleWiki, showToast }) :
@@ -1314,7 +1499,7 @@ function apply(ctx) {
     name: 'sidebar.panellist',
     id: 'kordvane',
     order: 40,
-    label: () => 'Kordvane',
+    label: () => '项目知识指北',
   }, PanelIcon));
 
   ctx.slots.inject('main', () => ctx.slots.register({
@@ -1343,7 +1528,7 @@ class KordvaneErrorBoundary extends React.Component {
     const msg = String((err && err.stack) || err || 'unknown error');
     return h('div', { className: 'pa-root' },
       h('div', { className: 'pa-empty', style: { alignItems: 'stretch', textAlign: 'left', maxWidth: 860, margin: '0 auto' } },
-        h('h2', { style: { fontSize: 18 } }, 'Kordvane 面板渲染出错（已保护，不再白屏）'),
+      h('h2', { style: { fontSize: 18 } }, '项目知识指北面板渲染出错（已保护，不再白屏）'),
         h('pre', { style: { maxHeight: '45vh', overflow: 'auto', padding: 12, borderRadius: 8, background: 'var(--dsw-alias-bg-layer-1)', fontSize: 11.5, lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, msg),
         h('div', { style: { display: 'flex', gap: 8, marginTop: 12 } },
           h('button', { className: 'pa-btn pa-btn-primary', onClick: () => this.setState({ error: null }) }, '重试渲染'),

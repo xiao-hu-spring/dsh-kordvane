@@ -49,7 +49,7 @@ function formatOverview(atlas, root, wikiPageIds) {
   const s = atlas.stats || {};
   const core = (atlas.modules || []).filter((m) => m.role !== 'root').slice(0, 20);
   const lines = [
-    `# ${p.name || root} — 项目知识库速览（Kordvane）`,
+    `# ${p.name || root} — 项目知识库速览（项目知识指北）`,
     `项目描述：${p.description || '无'}`,
     `路径：${atlas.project?.root || root} | 主要语言：${Object.entries(s.languages || {}).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => `${k}(${v})`).join(', ')}`,
     `规模：${s.files} 文件，约 ${Number(s.loc || 0).toLocaleString()} 行代码，${s.modules} 个领域/分层模块，${s.endpoints} 个服务端接口，${s.models} 个数据模型，${s.symbols} 个已索引符号${s.frontendApiCalls ? `，${s.frontendApiCalls} 处前端 API 调用（${s.matchedApiCalls} 处匹配后端）` : ''}。`,
@@ -95,7 +95,7 @@ export function apply(ctx, rawConfig = {}) {
   // ---------------- AI Tools ----------------
   const wikiTool = toolDef({
     name: 'kordvane',
-    description: 'Query the Kordvane knowledge base with token-bounded AI context. Use action="context" first for a budgeted, citation-rich brief (relevant modules + signatures + fields + endpoint/source hits) instead of loading whole human pages. Other actions: search (full-text across class/field/endpoint/wiki prose/source), module (brief by default; detail="full" for complete dossier), page (trimmed by default; detail="full" for full Markdown), symbol, impact, api, models, cards, changes, quality, overview. Human-readable narrative Wiki lives in .kordvane/wiki/; AI-compact pack lives in .kordvane/ai/. Prefer this before broad grep or many file reads.',
+    description: 'Query the 项目知识指北 knowledge base with token-bounded AI context. Use action="context" first for a budgeted, citation-rich brief (relevant modules + signatures + fields + endpoint/source hits) instead of loading whole human pages. Other actions: search (full-text across class/field/endpoint/wiki prose/source), module (brief by default; detail="full" for complete dossier), page (trimmed by default; detail="full" for full Markdown), symbol, impact, api, models, cards, changes, quality, overview. Human-readable narrative Wiki lives in .kordvane/wiki/; AI-compact pack lives in .kordvane/ai/. Prefer this before broad grep or many file reads.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -113,7 +113,7 @@ export function apply(ctx, rawConfig = {}) {
       required: ['action'],
     },
     isConcurrencySafe: () => true,
-    presentCall: (args) => ({ card: 'generic', title: `Kordvane · ${args?.action || '查询'}`, kind: 'read', rawInput: args }),
+    presentCall: (args) => ({ card: 'generic', title: `项目知识指北 · ${args?.action || '查询'}`, kind: 'read', rawInput: args }),
     run: async (args, exec) => {
       const root = service.rootForExec(args.path, exec);
       const action = args.action;
@@ -140,14 +140,14 @@ export function apply(ctx, rawConfig = {}) {
           atlas = service.getState(root).atlas;
           if (!atlas) return `已为 ${root} 尝试自动构建 Wiki 但未完成，请稍后重试或使用 kordvane_build。`;
         } else {
-          return `该项目尚未生成 Kordvane（目录：${root}）。建议先调用 kordvane_build({action:"build"}) 生成完整索引。`;
+          return `该项目尚未生成项目知识指北（目录：${root}）。建议先调用 kordvane_build({action:"build"}) 生成完整索引。`;
         }
       }
 
       if (action === 'overview') return formatOverview(atlas, root, service.pagesList(service.getState(root).manifest).map((p) => p.id));
 
       if (action === 'context') {
-        return service.aiContext(root, { query: args.query || '', budget: args.budget, modules: args.modules }) || '尚未生成 Kordvane 索引。';
+        return service.aiContext(root, { query: args.query || '', budget: args.budget, modules: args.modules }) || '尚未生成项目知识指北索引。';
       }
 
       if (action === 'module') {
@@ -282,7 +282,7 @@ export function apply(ctx, rawConfig = {}) {
     },
     isConcurrencySafe: (args) => args?.action === 'status',
     timeoutMs: 180000,
-    presentCall: (args) => ({ card: 'generic', title: `Kordvane · 生成/维护知识库 · ${args?.action || ''}`, kind: 'other', rawInput: args }),
+    presentCall: (args) => ({ card: 'generic', title: `项目知识指北 · 生成/维护知识库 · ${args?.action || ''}`, kind: 'other', rawInput: args }),
     run: async (args, exec) => {
       const root = service.rootForExec(args.path, exec);
       const action = args.action;
@@ -299,7 +299,7 @@ export function apply(ctx, rawConfig = {}) {
       if (action === 'write_page') {
         if (!args.query || !args.content) return 'write_page 需要 query（目标页面 id）和 content（Markdown 正文）。';
         const r = await service.writeAgentPage(root, args.query, args.content, null);
-        return `已写入 Wiki 页面：${r.pageId}（方式：${r.mode}），用户可在侧边栏「Kordvane」中直接阅读。`;
+        return `已写入 Wiki 页面：${r.pageId}（方式：${r.mode}），用户可在侧边栏「项目知识指北」中直接阅读。`;
       }
 
       const mode = args.mode || service.config.defaultMode || 'static';
@@ -317,7 +317,7 @@ export function apply(ctx, rawConfig = {}) {
       const st = j?.summary?.static;
       const statusLine = j?.status === 'done' ? '已完成' : j?.status === 'error' ? `出错：${j.error}` : j?.status === 'cancelled' ? '已取消' : `进行中（当前 ${j?.progress || 0}%）`;
       const lines = [
-        `Kordvane ${incremental ? '增量更新' : '生成'}（${mode} 模式）${statusLine}：`,
+        `项目知识指北 ${incremental ? '增量更新' : '生成'}（${mode} 模式）${statusLine}：`,
         st ? `- 索引文件 ${st.files} 个（${Number(st.loc).toLocaleString()} 行），划分领域/分层模块 ${st.modules} 个，生成 Wiki 页面 ${st.pages} 个（专题 ${st.topics || 0} 个）、服务端接口 ${st.endpoints} 条、数据模型 ${st.models} 个。\n- 本次写入/更新文件 ${st.written} 个${st.preservedUserEdited ? `，保留手动修改页面 ${st.preservedUserEdited} 个` : ''}${st.incrementalChanges ? `，检测到变更（+${st.incrementalChanges.added} / ~${st.incrementalChanges.modified} / -${st.incrementalChanges.removed}）` : ''}。` : '- 正在扫描…',
         (j?.summary?.ai?.invalidCitations?.length) ? `- 引用校验提示：${j.summary.ai.invalidCitations.length} 处引用可能无效（详见 status.json / job.summary.ai.invalidCitations），建议复核。` : '',
         mode === 'ai' && j?.status === 'running' ? '- AI 正在后台规划专题并深度撰写（专题 + 模块 + 概览），每篇均基于代码档案与源码摘录；可稍后通过 kordvane_build({action:"status"}) 查看进度。' : '',
@@ -377,8 +377,6 @@ export function apply(ctx, rawConfig = {}) {
                 forceAi: Boolean(p.forceAi),
                 instructions: p.instructions || '',
                 aiMaxModules: p.aiMaxModules !== undefined && p.aiMaxModules !== '' ? Number(p.aiMaxModules) : undefined,
-                provider: p.provider || undefined,
-                model: p.model || undefined,
               }, null, false);
               break;
             case 'cancel':
@@ -419,20 +417,6 @@ export function apply(ctx, rawConfig = {}) {
             case 'moduleContext':
               value = { text: service.moduleContext(service.rootOf(p), p.moduleId) || '' };
               break;
-            case 'providers': {
-              const llm = ctx.get('llm');
-              if (!llm) { value = { providers: [] }; break; }
-              const list = await llm.listProviders();
-              value = { providers: list || [] };
-              break;
-            }
-            case 'models': {
-              const llm = ctx.get('llm');
-              if (!llm || !p.provider) { value = { models: [] }; break; }
-              const list = await llm.listModels(p.provider);
-              value = { models: list || [] };
-              break;
-            }
             default:
               return { ok: false, error: { code: 'kordvane/unknown-method', message: `未知 RPC 方法: ${method}`, details: {} } };
           }

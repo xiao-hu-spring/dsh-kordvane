@@ -370,7 +370,7 @@ function CardsView({ atlas, root, rpcCall, onOpenFile, showToast }) {
     h('div', { className: 'pa-graph-toolbar', style: { gap: 8 } },
       ...[['all', '全部'], ['architecture', '架构设计'], ['spec', '代码规约'], ['stack', '技术栈']].map(([id, label]) =>
         h('button', { key: id, className: 'pa-pill' + (typeFilter === id ? ' pa-pill-active' : ''), onClick: () => setTypeFilter(id) }, label)),
-      h('input', { className: 'pa-input', placeholder: '搜索知识卡片…', value: q, onChange: (e) => setQ(e.target.value), style: { marginLeft: 8, width: 200 } }),
+      h('input', { className: 'pa-input', placeholder: '搜索知识卡片…', value: q, spellCheck: false, autoCorrect: 'off', autoCapitalize: 'off', onChange: (e) => setQ(e.target.value), style: { marginLeft: 8, width: 200 } }),
       h('span', { style: { fontSize: 11.5, color: 'var(--dsw-alias-label-secondary)' } }, `${filtered.length} 张卡片`),
       h('div', { style: { marginLeft: 'auto' } },
         h('button', { className: 'pa-btn pa-btn-primary', onClick: copyPack }, '复制 AI 精简上下文')

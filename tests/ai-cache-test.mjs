@@ -20,7 +20,9 @@ const fakeLlm = {
     yield { type: 'finish', kind: 'stop' };
   },
 };
-const ctx = { get: (key) => key === 'llm' ? fakeLlm : undefined };
+const ctx = {
+  get: (key) => key === 'llm' ? fakeLlm : key === 'agentDefaultModel' ? { currentSelection: () => ({ provider: 'test-provider', model: 'fake-model' }) } : undefined,
+};
 const service = new KordvaneService(ctx, { outputDir: '.kordvane', defaultMode: 'ai', gitHooks: false });
 const key = process.platform === 'win32' ? path.resolve(root).toLowerCase() : path.resolve(root);
 const waitJob = async () => {
@@ -34,7 +36,7 @@ const waitJob = async () => {
 try {
   fs.mkdirSync(path.join(root, 'src'), { recursive: true });
   fs.writeFileSync(path.join(root, 'src/demo.ts'), '/** 创建订单 */\nexport function createOrder(id: string) { return id; }\n', 'utf8');
-  const opts = { mode: 'ai', language: 'zh', provider: 'test-provider', model: 'fake-model' };
+  const opts = { mode: 'ai', language: 'zh' };
   let r = await service.startBuild(root, opts);
   assert.equal(r.started, true);
   let job = await waitJob();

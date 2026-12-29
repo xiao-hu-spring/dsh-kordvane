@@ -1,9 +1,16 @@
 {
-  "name": "@local/kordvane",
-  "version": "0.5.4",
-  "private": true,
-  "description": "Kordvane — a deep project knowledge base for DSH: semantic docs, code analysis, full-text search, navigation maps, and token-bounded AI context tools.",
-  "icon": "icon.png",
+  "name": "dsh-kordvane",
+  "version": "0.5.13",
+  "description": "项目知识指北 (Project Knowledge Compass) — a deep project knowledge base for DSH: semantic docs, code analysis, full-text search, navigation maps, and token-bounded AI context tools.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "kordvane",
+    "project-knowledge",
+    "wiki",
+    "mermaid"
+  ],
+  "icon": "icon.svg",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -11,7 +18,7 @@
     "./client": "./client.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.png"
+    "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
@@ -20,7 +27,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
-    "icon.png",
+    "icon.svg",
     "README.md"
   ],
   "engines": {
