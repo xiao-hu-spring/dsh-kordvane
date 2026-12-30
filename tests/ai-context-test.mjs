@@ -47,6 +47,8 @@ try {
   assert(ctx.includes('相关符号'), 'context includes exact symbols before module narrative');
   assert(ctx.includes('src/a.ts#L1'), 'context keeps verified file#line citations');
   assert(ctx.includes('实时源码片段'), 'context includes live source excerpts');
+  const fenceCount = (ctx.match(/```/g) || []).length;
+  assert.equal(fenceCount % 2, 0, 'context never leaves unclosed code fences when budget is tight');
   assert(ctx.includes('可能滞后'), 'context warns when index is stale');
   assert(ctx.includes('alpha'), 'context keeps query-relevant facts');
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-kordvane",
-  "version": "0.5.15",
+  "version": "0.5.16",
   "description": "项目知识指北 (Project Knowledge Compass) — a deep project knowledge base for DSH: semantic docs, code analysis, full-text search, navigation maps, and token-bounded AI context tools.",
   "keywords": [
     "dsh",
