@@ -90,33 +90,57 @@ export function apply(ctx, rawConfig = {}) {
         try { return service.buildAiPromptSection(assembleCtx || {}); } catch { return ''; }
       },
     }), 'kordvane: system prompt section');
+    // Dynamic runtime context is refreshed on every model request (only emitted
+    // into the conversation when its content changes), so project knowledge is
+    // loaded by default and stays fresh as code/Wiki updates.
+    if (typeof sctx.systemPrompt.context === 'function') {
+      sctx.effect(() => sctx.systemPrompt.context({
+        name: 'kordvane-knowledge',
+        order: 230,
+        interpolate: false,
+        required: false,
+        text: (assembleCtx) => {
+          try { return service.buildAutoContext(assembleCtx || {}); } catch { return ''; }
+        },
+      }), 'kordvane: auto-loaded project knowledge context');
+    }
   });
 
   // ---------------- AI Tools ----------------
   const wikiTool = toolDef({
     name: 'kordvane',
-    description: 'Query the 项目知识指北 knowledge base with token-bounded AI context. Use action="context" first for a budgeted, citation-rich brief (relevant modules + signatures + fields + endpoint/source hits) instead of loading whole human pages. Other actions: search (full-text across class/field/endpoint/wiki prose/source), module (brief by default; detail="full" for complete dossier), page (trimmed by default; detail="full" for full Markdown), symbol, impact, api, models, cards, changes, quality, overview. Human-readable narrative Wiki lives in .kordvane/wiki/; AI-compact pack lives in .kordvane/ai/. Prefer this before broad grep or many file reads.',
+    description: 'Query the 项目知识指北 knowledge base for coding work. action="context" is the default when omitted: pass a natural-language task (and optional files/modules/symbols) to get a budgeted, citation-rich brief with exact symbols/endpoints/fields, live source snippets, related tests/impact and verified file#line references. Use format:"json" for structured evidence. Other actions: search (full-text across class/field/endpoint/wiki prose/source), module (brief by default; detail="full" for complete dossier), page (trimmed by default; detail="full" for full Markdown), symbol, impact, api, models, cards, changes, quality, overview. Prefer this before broad grep or many file reads.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         action: {
           type: 'string', enum: ['context', 'overview', 'search', 'module', 'page', 'symbol', 'impact', 'api', 'models', 'cards', 'changes', 'quality'],
-          description: 'context: budget-bounded compact AI context relevant to query (modules+signatures+fields+endpoints+wiki/source hits; no query returns the compact global brief) | overview: compact project & domain map | search: full-text across symbols/fields/endpoints/models/modules/wiki prose/source code | module: module dossier; brief by default, detail="full" for controllers/services/entities/call chains (needs query) | page: read a wiki page Markdown including topics/* (query = page id or title keyword); trimmed to ~12k chars unless detail="full" | symbol: find definitions by name (query) | impact: change blast radius of a file or symbol (query) | api: search endpoints | models: search data models | cards: knowledge cards | changes: code changes since wiki generation | quality: validate AI coverage, citation integrity, thin pages, diagrams and stale content.',
+          description: 'Optional; defaults to context. context: budget-bounded, task-scoped coding context with freshness/citation checks, exact evidence, live source snippets, tests and impact (no query returns the compact global brief) | overview: compact project & domain map | search: full-text across symbols/fields/endpoints/models/modules/wiki prose/source code | module: module dossier; brief by default, detail="full" for controllers/services/entities/call chains (needs query) | page: read a wiki page Markdown including topics/* (query = page id or title keyword); trimmed to ~12k chars unless detail="full" | symbol: find definitions by name (query) | impact: change blast radius of a file or symbol (query) | api: search endpoints | models: search data models | cards: knowledge cards | changes: code changes since wiki generation | quality: validate AI coverage, citation integrity, thin pages, diagrams and stale content.',
         },
-        query: { type: 'string', description: 'Keyword, module name, symbol name, page id or file path. Required for module, symbol, impact, search; optional filter for api, models, cards, page.' },
+        query: { type: 'string', description: 'Keyword, module name, symbol name, page id or file path. Required for module, symbol, impact, search; optional for context (prefer task) and filters for api, models, cards, page.' },
+        task: { type: 'string', description: 'Natural-language coding task/question for action=context; alias of query for other actions. Combine with files/modules/symbols to scope retrieval.' },
+        modules: { type: 'array', items: { type: 'string' }, description: 'For action=context: restrict module ranking/summaries to these module ids, short names, keys or titles.' },
+        files: { type: 'array', items: { type: 'string' }, description: 'For action=context: restrict evidence and live snippets to these project files (relative paths; absolute paths accepted).' },
+        symbols: { type: 'array', items: { type: 'string' }, description: 'For action=context: focus on these symbol names.' },
+        includeTests: { type: 'boolean', description: 'For action=context: include related test files found by path heuristics (default true).' },
+        includeImpact: { type: 'boolean', description: 'For action=context: include direct/transitive impact summary for the top matched files (default true).' },
+        depth: { type: 'integer', description: 'For action=context: impact traversal depth 1-6 (default 2).' },
+        format: { type: 'string', enum: ['markdown', 'json'], description: 'For action=context: markdown (default) or json structured evidence with freshness/citations.' },
         limit: { type: 'integer', description: 'Maximum results to return (default 15, max 50).' },
-        budget: { type: 'integer', description: 'For action=context: max characters returned (default 6000, range 1200-20000).' },
+        budget: { type: 'integer', description: 'For action=context: max characters returned (default 6000, range 1200-20000); exact evidence and live snippets are prioritized over module summaries.' },
         detail: { type: 'string', enum: ['brief', 'full'], description: 'For module/page: brief (default for module; page default is trimmed 12k chars) or full (complete dossier/page, capped at 45000 chars).' },
         path: { type: 'string', description: 'Project root directory override; defaults to the current session working directory.' },
       },
-      required: ['action'],
+      required: [],
     },
     isConcurrencySafe: () => true,
     presentCall: (args) => ({ card: 'generic', title: `项目知识指北 · ${args?.action || '查询'}`, kind: 'read', rawInput: args }),
     run: async (args, exec) => {
       const root = service.rootForExec(args.path, exec);
+      if (!args.action) args = { ...args, action: 'context' };
       const action = args.action;
+      if (!args.query && args.task) args = { ...args, query: args.task };
       const limit = Math.min(50, Math.max(1, Number(args.limit) || 15));
 
       if (action === 'changes') {
@@ -147,7 +171,15 @@ export function apply(ctx, rawConfig = {}) {
       if (action === 'overview') return formatOverview(atlas, root, service.pagesList(service.getState(root).manifest).map((p) => p.id));
 
       if (action === 'context') {
-        return service.aiContext(root, { query: args.query || '', budget: args.budget, modules: args.modules }) || '尚未生成项目知识指北索引。';
+        let ch = null;
+        try { ch = await detectChanges(root, service.scanOptions()); } catch { ch = null; }
+        return service.aiContext(root, {
+          query: args.task || args.query || '',
+          budget: args.budget,
+          modules: args.modules, files: args.files, symbols: args.symbols,
+          includeTests: args.includeTests, includeImpact: args.includeImpact,
+          depth: args.depth, format: args.format, changes: ch,
+        }) || '尚未生成项目知识指北索引。';
       }
 
       if (action === 'module') {

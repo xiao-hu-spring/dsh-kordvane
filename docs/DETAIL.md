@@ -1,4 +1,6 @@
-# 项目知识指北 · 项目知识库（v0.5.14）
+# 项目知识指北 · 项目知识库（v0.5.15）
+
+> **v0.5.15 DSH 默认知识上下文与 AI 检索优化**：插件现在通过 DSH 的 `systemPrompt.context` 动态上下文（`kordvane-knowledge`，`interpolate:false`）**每次模型请求默认加载当前会话所在项目的精简知识简报**（技术栈、脚本、核心模块、关键入口、工程规约、Git 索引位置与代码变更状态），只在内容变化时写入会话快照，不重复占用上下文；同时修正根目录解析以支持 DSH 的 `AssembleContext.session`（`workingDirectory.get(session)` / `session.header.cwd`）。`kordvane` 工具现在默认执行 `context`（可省略 `action`），新增 `task`（自然语言任务）、`modules` / `files` / `symbols` 范围过滤、`includeTests` / `includeImpact` / `depth`、`format:"json"` 结构化证据输出；返回结果实时检查索引是否滞后、优先返回精确符号/接口/字段与当前源码片段、附影响面和测试提示，并校验所有 `file#L` 引用、在末尾报告失效引用。
 
 > **v0.5.14 修复入口与枢纽地图布局**：代码导航地图的「入口与枢纽地图」中，关键入口文件卡片改为文件路径独占整行（单行省略、悬停 title 可看完整路径），入口原因徽标移到下一行；高被引枢纽文件表格固定列宽，长文件路径与模块名统一省略显示并保留完整 title。修复了长路径在 flex/表格布局中被压成每行一个字符（看起来像竖排蓝条）的显示异常。
 

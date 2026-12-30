@@ -23,11 +23,12 @@ const ctx = {
   tools: { register: (t) => { tools.set(t.name, t); return () => {}; } },
   inject: (deps, cb) => cb(ctx),
   effect: (fn) => fn(),
-  get: (k) => k === 'connection' ? fakeConn : k === 'systemPrompt' ? { section: (s) => { sections.push(s); return () => {}; } } : undefined,
+  get: (k) => k === 'connection' ? fakeConn : k === 'systemPrompt' ? { section: (s) => { sections.push(s); return () => {}; }, context: (c) => { contexts.push(c); return () => {}; } } : undefined,
   connection: fakeConn,
-  systemPrompt: { section: (s) => { sections.push(s); return () => {}; } },
+  systemPrompt: { section: (s) => { sections.push(s); return () => {}; }, context: (c) => { contexts.push(c); return () => {}; } },
   provide: () => {},
 };
+const contexts = [];
 apply(ctx, { outputDir: '.kordvane' });
 await new Promise(r => setTimeout(r, 50));
 assert(tools.has('kordvane') && tools.has('kordvane_build'));
@@ -40,6 +41,9 @@ const sRes = await tools.get('kordvane').execute({ action: 'symbol', query: 'bet
 assert(sRes.text.includes('export function beta()'), 'clean signature in symbol output');
 const promptText = sections[0].text({ cwd: tmp });
 assert(promptText.includes('kordvane'), 'prompt section active after wiki exists');
+assert(contexts.length >= 1 && contexts.some((c) => c.name === 'kordvane-knowledge'), 'dynamic runtime context registered for default project knowledge');
+const autoText = contexts.find((c) => c.name === 'kordvane-knowledge').text({ session: { header: { cwd: tmp } } });
+assert(autoText.includes('已自动加载的项目上下文'), 'dynamic context loads session-scoped project knowledge');
 assert(promptText.includes('action:"context"') && promptText.includes('ai/context.md'), 'prompt guides AI to compact context');
 const sAll = await tools.get('kordvane').execute({ action: 'search', query: 'alpha', path: tmp }, {});
 assert(sAll.text.includes('源码全文命中') && sAll.text.includes('src/a.ts'), 'full-text search matches source code');
@@ -48,6 +52,12 @@ assert(sWiki.text.includes('Wiki 正文全文命中'), 'full-text search matches
 const ctxRes = await tools.get('kordvane').execute({ action: 'context', query: 'alpha', budget: 1500, path: tmp }, {});
 assert(ctxRes.text.length <= 1500, 'AI context honors budget');
 assert(/#L\d+/.test(ctxRes.text) || ctxRes.text.includes('alpha'), 'AI context keeps citations/facts');
+const ctxDefaultRes = await tools.get('kordvane').execute({ task: 'alpha', files: ['src/a.ts'], format: 'json', budget: 3000, path: tmp }, {});
+const ctxDefaultData = JSON.parse(ctxDefaultRes.text);
+assert.equal(ctxDefaultData.schema, 'kordvane.context.v1', 'context is the default action and supports JSON output');
+assert(ctxDefaultData.evidence.every((e) => !e.file || e.file === 'src/a.ts'), 'context file scope applies through the tool');
+const ctxAutoRes = await tools.get('kordvane').execute({ path: tmp }, {});
+assert(ctxAutoRes.text.includes('AI 精简') || ctxAutoRes.text.includes('# '), 'omitting action defaults to context');
 assert(fs.existsSync(path.join(tmp, '.kordvane', 'ai', 'context.md')), 'AI compact context file is generated');
 assert(fs.existsSync(path.join(tmp, '.kordvane', 'ai', 'index.json')), 'AI compact index is generated');
 
