@@ -277,27 +277,62 @@ function ModuleDepGraph({ atlas, root, rpcCall, onOpenFile, onOpenPage, showToas
 
 function NavigationMapData({ atlas, onOpenFile, onOpenPage }) {
   const byId = new Map((atlas.modules || []).map((m) => [m.id, m]));
+  const entryPoints = atlas.entryPoints || [];
+  const hubFiles = atlas.topHubFiles || [];
+  const tdStyle = { padding: '7px 10px', borderBottom: '1px solid var(--dsw-alias-border-l1)', verticalAlign: 'middle' };
   return h('div', { style: { flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 18 } },
     h('div', { className: 'pa-card' },
       h('div', { style: { fontWeight: 650, fontSize: 14, marginBottom: 10 } }, '关键入口文件（AI 接手项目的起点）'),
-      h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 8 } },
-        ...(atlas.entryPoints || []).map((e) => h('div', { key: e.file, style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 10px', borderRadius: 7, background: 'var(--dsw-alias-bg-base)', border: '1px solid var(--dsw-alias-border-l1)' } },
-          h('button', { className: 'pa-cite', style: { border: 'none' }, onClick: () => onOpenFile(e.file, 1) }, e.file),
-          h('span', { className: 'pa-badge' }, e.reason)
-        )))
+      entryPoints.length ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 8, alignItems: 'stretch' } },
+        ...entryPoints.map((e) => h('div', { key: e.file, style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 5, minWidth: 0, padding: '7px 10px', borderRadius: 7, background: 'var(--dsw-alias-bg-base)', border: '1px solid var(--dsw-alias-border-l1)' } },
+          h('button', {
+            type: 'button', className: 'pa-cite', title: '查看源码 ' + e.file,
+            style: { display: 'block', width: '100%', minWidth: 0, boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', wordBreak: 'normal', border: 'none', background: 'transparent', padding: 0, textAlign: 'left', lineHeight: '18px' },
+            onClick: () => onOpenFile(e.file, 1),
+          }, e.file),
+          e.reason ? h('span', {
+            className: 'pa-badge', title: e.reason,
+            style: { display: 'block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: '18px' },
+          }, e.reason) : null
+        ))
+      ) : h('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: 12 } }, '暂无入口文件信息')
     ),
     h('div', { className: 'pa-card' },
       h('div', { style: { fontWeight: 650, fontSize: 14, marginBottom: 10 } }, '高被引枢纽文件 Top 30（改动影响面最大）'),
-      h('div', { className: 'pa-table-wrap', style: { margin: 0 } },
-        h('table', null,
-          h('thead', null, h('tr', null, h('th', null, '文件'), h('th', null, '被引用数'), h('th', null, '依赖数'), h('th', null, '行数'), h('th', null, '所属模块'))),
-          h('tbody', null, ...(atlas.topHubFiles || []).map((f) => h('tr', { key: f.path },
-            h('td', null, h('button', { className: 'pa-cite', onClick: () => onOpenFile(f.path, 1) }, f.path)),
-            h('td', null, f.fanIn), h('td', null, f.fanOut), h('td', null, f.lines),
-            h('td', null, f.moduleId && byId.get(f.moduleId) ? h('button', { className: 'pa-link', onClick: () => onOpenPage(`modules/${f.moduleId}`) }, byId.get(f.moduleId).shortName) : '-')
+      hubFiles.length ? h('div', { className: 'pa-table-wrap', style: { margin: 0, overflowX: 'auto' } },
+        h('table', { style: { width: '100%', minWidth: 760, tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 12 } },
+          h('colgroup', null,
+            h('col', { style: { width: 'auto' } }),
+            h('col', { style: { width: 84 } }),
+            h('col', { style: { width: 76 } }),
+            h('col', { style: { width: 76 } }),
+            h('col', { style: { width: 190 } })
+          ),
+          h('thead', null, h('tr', null,
+            ...[['文件'], ['被引用数'], ['依赖数'], ['行数'], ['所属模块']].map(([label]) => h('th', {
+              key: label,
+              style: { textAlign: 'left', fontWeight: 600, padding: '8px 10px', background: 'var(--dsw-alias-bg-layer-1)', borderBottom: '1px solid var(--dsw-alias-border-l1)', whiteSpace: 'nowrap' },
+            }, label))
+          )),
+          h('tbody', null, ...hubFiles.map((f) => h('tr', { key: f.path },
+            h('td', { style: { ...tdStyle, minWidth: 0, overflow: 'hidden' } },
+              h('button', {
+                type: 'button', className: 'pa-cite', title: '查看源码 ' + f.path,
+                style: { display: 'block', width: '100%', minWidth: 0, boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', wordBreak: 'normal', border: 'none', background: 'transparent', padding: 0, textAlign: 'left' },
+                onClick: () => onOpenFile(f.path, 1),
+              }, f.path)
+            ),
+            h('td', { style: tdStyle }, f.fanIn),
+            h('td', { style: tdStyle }, f.fanOut),
+            h('td', { style: tdStyle }, f.lines),
+            h('td', { style: { ...tdStyle, minWidth: 0, overflow: 'hidden' } },
+              f.moduleId && byId.get(f.moduleId)
+                ? h('button', { className: 'pa-link', title: byId.get(f.moduleId).shortName, style: { display: 'block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }, onClick: () => onOpenPage(`modules/${f.moduleId}`) }, byId.get(f.moduleId).shortName)
+                : '-'
+            )
           )))
         )
-      )
+      ) : h('div', { style: { color: 'var(--dsw-alias-label-secondary)', fontSize: 12 } }, '暂无枢纽文件信息')
     )
   );
 }
