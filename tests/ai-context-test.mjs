@@ -49,6 +49,9 @@ try {
   assert(ctx.includes('实时源码片段'), 'context includes live source excerpts');
   const fenceCount = (ctx.match(/```/g) || []).length;
   assert.equal(fenceCount % 2, 0, 'context never leaves unclosed code fences when budget is tight');
+  // Snippets should not be starved by module briefs even at budget=2000.
+  const budgetCtx = service.aiContext(tmp, { task: 'alpha beta', budget: 2000 });
+  assert(budgetCtx.includes('实时源码片段') && /```/.test(budgetCtx), 'source snippets take priority over module briefs at small budgets');
   assert(ctx.includes('可能滞后'), 'context warns when index is stale');
   assert(ctx.includes('alpha'), 'context keeps query-relevant facts');
 
